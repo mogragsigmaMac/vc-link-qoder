@@ -14,6 +14,13 @@ if ! command -v psql >/dev/null 2>&1; then
   exit 1
 fi
 
+# Debian/apt clusters have a postgres OS user; Homebrew clusters use the installing user as superuser.
+if id postgres >/dev/null 2>&1; then
+  pg_admin() { sudo -u postgres "$@"; }
+else
+  pg_admin() { "$@"; }
+fi
+
 detect_pg_cluster() {
   if ! command -v pg_lsclusters >/dev/null 2>&1; then
     return 1
@@ -44,6 +51,16 @@ start_postgres() {
   if command -v service >/dev/null 2>&1; then
     sudo service postgresql start >/dev/null 2>&1 || true
   fi
+  if [[ "$(uname -s)" == "Darwin" ]] && command -v pg_ctl >/dev/null 2>&1; then
+    local datadir
+    for datadir in "$(brew --prefix 2>/dev/null || echo /opt/homebrew)"/var/postgresql@*; do
+      if [[ -f "${datadir}/PG_VERSION" ]]; then
+        # Without a valid locale the macOS postmaster aborts: "became multithreaded during startup".
+        LC_ALL=en_US.UTF-8 pg_ctl -D "$datadir" -l "${datadir}/server.log" start >/dev/null 2>&1 || true
+        break
+      fi
+    done
+  fi
   local i
   for i in $(seq 1 30); do
     if pg_isready -h "$DB_HOST" -p "$DB_PORT" >/dev/null 2>&1; then
@@ -58,7 +75,7 @@ start_postgres() {
 
 start_postgres
 
-sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
+pg_admin psql -d postgres -v ON_ERROR_STOP=1 <<SQL
 DO \$\$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${DB_USER}') THEN
@@ -70,11 +87,11 @@ END
 \$\$;
 SQL
 
-if ! sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1; then
-  sudo -u postgres createdb -O "${DB_USER}" "${DB_NAME}"
+if ! pg_admin psql -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='${DB_NAME}'" | grep -q 1; then
+  pg_admin createdb -O "${DB_USER}" "${DB_NAME}"
 fi
 
-sudo -u postgres psql -v ON_ERROR_STOP=1 -d "${DB_NAME}" <<SQL
+pg_admin psql -v ON_ERROR_STOP=1 -d "${DB_NAME}" <<SQL
 GRANT ALL ON SCHEMA public TO ${DB_USER};
 ALTER SCHEMA public OWNER TO ${DB_USER};
 SQL
