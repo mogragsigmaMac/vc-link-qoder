@@ -65,6 +65,7 @@ Run these independently. A nonzero exit is a failure, including an unimplemented
 - `v1` checks sidebar and direct routes, three client guides, keyboard navigation, narrow viewports and downloads.
   It checks every listed archive through Nginx and clicks the four Skill links. An absent CLI platform is not certified.
 - `account` checks the 7-day opt-in, personal and admin access, and the original-key endpoint.
+  It checks a confirmed personal .key download using a temporary employee, then deletes the file. Never retain it as evidence.
   Keep missing routes red even if a fallback middleware returns the expected denial code.
 
 Use the login form labelled `API Key` and the `登录` button. Use the navigation named `主导航`.

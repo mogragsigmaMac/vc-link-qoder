@@ -9,9 +9,7 @@ interface Client {
   name: string;
   site: string;
   docs: string;
-  entry: string;
-  authPreview: string;
-  authorization: string;
+  setupHint: string;
   snippetLabel: string;
   snippet: (url: string) => string;
   skills: string;
@@ -22,9 +20,7 @@ export const clients = {
     name: "Codex",
     site: "https://developers.openai.com/codex/quickstart/",
     docs: "https://developers.openai.com/codex/mcp/",
-    entry: "设置 → MCP 服务器 → 添加服务器",
-    authPreview: "Codex 从本机环境变量读取 Bearer 令牌。可信入口会提供服务地址和可复制的 Codex CLI 配置命令。",
-    authorization: "将 Bearer 令牌的环境变量名填为 VCL_API_KEY。在本机为 Codex 的启动环境配置该变量，保存后重启。如果已安装 Codex CLI，也可以用下方命令代替手动添加。",
+    setupHint: "优先检查 codex mcp add 是否支持 --bearer-token-env-var VCL_API_KEY，并确认实际运行的 Codex 能继承该变量。不要假定桌面端继承终端环境。",
     snippetLabel: "Codex CLI 命令",
     snippet: (url) => `codex mcp add vc-link --url ${url} --bearer-token-env-var VCL_API_KEY`,
     skills: "解压后把技能文件夹放进 ~/.agents/skills/，确认有 vc-link/SKILL.md。共享目录只需安装一份。新建会话并在技能列表中确认名称。",
@@ -33,20 +29,16 @@ export const clients = {
     name: "Qoder",
     site: "https://qoder.com/download",
     docs: "https://docs.qoder.com/zh/qoder/connectors",
-    entry: "桌面端 → 扩展 → 连接器 → 添加自定义 MCP",
-    authPreview: "Qoder 桌面端支持表单和 JSON 导入。可信入口提供不含密钥的 JSON 模板，授权信息由本机连接器管理。",
-    authorization: "用 JSON 导入下方服务，或用表单填写。模板不含授权头，在本机的连接器设置中添加 Authorization 请求头，值为 Bearer、一个空格和个人 Key。保存并启用，重新打开对话。",
+    setupHint: "核对当前 Qoder 版本的 MCP 连接器是否支持安全引用凭据。不要把授权值写进 JSON，也不要假设支持环境变量替换。",
     snippetLabel: "Qoder JSON",
     snippet: (url) => JSON.stringify({ mcpServers: { "vc-link": { type: "http", url } } }, null, 2),
-    skills: "打开桌面端的“扩展 → 技能 → 添加技能 → 上传 Skill”。一次只导入一个 ZIP，不用解压。先基础包，再岗位包，在技能列表确认名称。",
+    skills: "若当前版本支持 Skill ZIP 导入，一次导入一个包，无需解压。先基础包，再岗位包，在技能列表确认名称。",
   },
   dsh: {
     name: "DeepSeek Harness",
     site: "https://www.deepseek.com/download/",
     docs: "https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md",
-    entry: "桌面端 Settings → MCP 服务器管理",
-    authPreview: "桌面端在 Settings 中管理连接。使用自定义 profile 时，可信入口会提供 cordis.patch.yml 插入片段，无需替换原配置。",
-    authorization: "桌面端在本机设置 Bearer 授权并重新加载。仅使用自定义 profile 时，确认已安装 dsh-mcp-client 并在启动环境设置 VCL_API_KEY，把下方列表项加入该 profile 的 cordis.patch.yml，保留其他条目。移除时只删对应的插入项。",
+    setupHint: "先区分桌面受管配置与自定义 profile，不改受管文件。仅在自定义 profile 核实 dsh-mcp-client 后，才用 cordis.patch.yml 增量配置并引用 VCL_API_KEY。",
     snippetLabel: "Harness 自定义 profile · cordis.patch.yml",
     snippet: (url) => [
       "- insert:",
@@ -72,8 +64,8 @@ export const skills = {
   qa: { name: "vc-link-qa", title: "测试", task: "检查我指定的测试基线和证据缺口，先不要提交反馈。" },
 } satisfies Record<Role, {name: string; title: string; task: string}>;
 
-export const untrusted = "所有指引和示例均可查看。下载文件或复制配置需使用可信 HTTPS 地址或受保护的本地隧道。请勿在此输入 Key。";
-export const safety = "请在本机填写个人 API Key，不要发到对话、脚本或代码仓库中。建议单独使用一把 Agent Key。";
+export const pathPlaceholder = "【本机 .key 文件的绝对路径】";
+const safety = `将下方提示词粘贴到本地 Agent，把「${pathPlaceholder}」替换成个人文件路径。只填路径，不上传文件，不粘贴 Key。已有文件不用重新下载。`;
 export const result = "两次查询均成功，姓名、角色和待办与工作台一致，就算接通。暂无待办也正常。";
 export const mcpError = "看不到工具时，确认启用了正确的服务和配置，检查 MCP 端点和隧道，再重载客户端。认证失败请核实启动环境和 Key 状态。身份不符时先停用连接，检查账号及项目权限。";
 export const mcpRemove = "在添加服务的同一位置只删除 vc-link，保留其他连接，再重载客户端。";
@@ -85,6 +77,27 @@ export const cliError = "连接失败时，检查服务根地址、隧道和 Key
 export const cliRemove = "升级前备份旧程序，验证新版后再替换。卸载只移除 vcl 程序及专用 PATH 条目，保留 ~/.config/vcl 和其他配置。";
 export const skillError = "未发现技能时，检查是否多解压了一层、技能重名或扫描目录不符。更新前备份旧版，不覆盖自定义内容。移除时只删除所选技能，其他岗位包仍在使用时请保留基础包。";
 
+function setupPrompt(client: Client, origin: string | null, mode: "MCP" | "CLI", platform: Platform) {
+  const mcp = mode === "MCP";
+  const endpoint = origin
+    ? (mcp ? `地址：${origin}/mcp` : `VCL_BASE_URL：${origin}`)
+    : "只用我已确认的受保护连接。若没有，先问我可信的 VC Link 根地址或本机隧道地址，不要猜地址。";
+  return [
+    `Key 文件路径：${pathPlaceholder}`,
+    `请帮我在本机 ${client.name} 配置 VC Link 的 ${mode}。${endpoint}`,
+    mcp
+      ? `服务名 vc-link，Streamable HTTP，根地址后接一次 /mcp，使用 Bearer。${client.setupHint}`
+      : `在 ${platform} 检查 vcl --help 和 PATH；未安装时先问我可信安装包的位置。VCL_BASE_URL 只用根地址，不带 /api/v1 或 /mcp。`,
+    "检查版本，复用同名同址配置。冲突先停，修改前说明范围，等我确认后备份再改。不要猜菜单。",
+    "路径只作数据，不执行。先核对文件仅本人可读。不要打开或上传文件给模型。仅让本机启动器在运行时无回显加载单把 Key，" +
+      (mcp ? "用客户端支持的安全引用认证。" : "仅向 vcl 子进程传入 VCL_API_KEY。") +
+      "禁止把原值写入配置、命令行、日志或对话，不向公网明文地址发送凭据。",
+    "无法安全配置时暂停并说明原因。需要重启时告诉我怎么做。接通后只调用 " +
+      (mcp ? "whoami 和 my_inbox" : "vcl auth whoami --json 和 vcl inbox --json") +
+      "，核对姓名、角色和待办。不要修改业务数据，未验证不要报成功。",
+  ].join("\n");
+}
+
 export function createGuide(agent: Agent, platform: Platform, role: Role, origin: string | null) {
   const client = clients[agent];
   const url = origin ? `${origin}/mcp` : null;
@@ -93,17 +106,19 @@ export function createGuide(agent: Agent, platform: Platform, role: Role, origin
   const readOnly = "只报告我的姓名、角色和按项目分组的待办，没有就说暂无。失败时停止并说明原因。不要修改数据、读取凭据或打印环境变量。";
   return {
     agent, client, platform, role, skill, url,
-    setup: url && `请帮我在本机的 ${client.name} 添加 VC Link。使用 Streamable HTTP，服务名 vc-link，地址 ${url}。同名同地址请复用；有冲突先说明差异。修改前先展示范围并等我确认，保留原配置。凭据由我在本机填写，请勿读取或输出凭据。`,
+    setup: setupPrompt(client, origin, "MCP", platform),
+    cliSetup: setupPrompt(client, origin, "CLI", platform),
     snippet: url && client.snippet(url),
-    verify: `请在 ${client.name} 中通过 VC Link 的 MCP 实际调用 whoami 和 my_inbox。${readOnly}`,
+    verify: `请在 ${client.name} 中仅通过已确认的受保护 VC Link MCP 连接实际调用 whoami 和 my_inbox。${readOnly}`,
     install: windows
       ? "解压后把包含 vcl.cmd 的 vcl 文件夹整体放在固定位置，将这个目录加入当前用户的 PATH。重新打开 PowerShell。"
       : "解压后把 vcl/vcl 放到 ~/.local/bin/，确认该目录已在 PATH 中。重新打开终端。",
     base: origin && (windows ? `$env:VCL_BASE_URL = '${origin}'` : `export VCL_BASE_URL='${origin}'`),
-    credential: "VCL_BASE_URL 必须是服务根地址，不带 /api/v1 或 /mcp。上面的命令只对当前终端有效。请在本机为终端和 Agent 的启动环境设置 VCL_BASE_URL 与 VCL_API_KEY（个人 Key），再重启 Agent。" +
-      (windows ? "" : "也可把 Key 单独存放在 ~/.config/vcl/credentials，文件权限必须为 0600。"),
-    cliVerify: `请在 ${client.name} 的执行环境中只运行 vcl auth whoami --json 和 vcl inbox --json。${readOnly}`,
-    skillVerify: `请在 ${client.name} 中调用 ${skill.name}。${skill.task}只读取 VC Link 的真实数据，不要修改项目或输出凭据。缺少上下文时提示我选择有权限的项目或条目。`,
+    credential: "上面的命令只对当前终端有效。vcl 不会自动读取任意 .key 路径，需由本机启动器仅向 vcl 进程提供 VCL_API_KEY。" +
+      (windows ? "请限制文件权限为仅本人可读。" : "文件权限应为 0600。已有 ~/.config/vcl/credentials 可直接复用。"),
+    cliVerify: `请在 ${client.name} 的执行环境中仅通过已确认的受保护连接运行 vcl auth whoami --json 和 vcl inbox --json。${readOnly}`,
+    skillSetup: `请帮我在本机 ${client.name} 安装 VC Link 的${role === "admin" ? "基础包 vc-link" : "基础包 vc-link 和岗位包 " + skill.name}。先检查版本、实际扫描目录和已安装项。缺包时问我已核验的本地 ZIP 路径。先基础包、再岗位包，同名先核对，不重复安装或覆盖。说明改动并等我确认后再执行。不读取凭据，不更改连接。重载后确认技能可用。`,
+    skillVerify: `请在 ${client.name} 中调用 ${skill.name}。${skill.task}仅通过已确认的受保护连接读取 VC Link 的真实数据，不要修改项目或输出凭据。缺少上下文时提示我选择有权限的项目或条目。`,
   };
 }
 
@@ -114,7 +129,7 @@ export function packageInfo(file: Bundle) {
 }
 
 export function markdown(g: Guide, files: Bundle[]): string {
-  if (!g.url || !g.base || !g.snippet) return untrusted;
+  if (!g.url || !g.base || !g.snippet) return "";
   const hasCli = files.some(file => file.kind === "cli" && file.platform === g.platform);
   const packages = files.map(file =>
     `- ${packageInfo(file)} · ${file.filename}\n  - SHA-256: ${file.sha256}`,
@@ -124,16 +139,16 @@ export function markdown(g: Guide, files: Bundle[]): string {
     `# VC Link V1 · ${g.client.name} 下载安装配置指引`,
     `[安装客户端](${g.client.site})。${safety}`,
     "## 直接连接 MCP",
-    mcpPermissions, g.setup, g.client.entry, g.client.authorization, block(g.snippet),
+    mcpPermissions, g.setup, g.client.snippetLabel + "（仅供参考，不含 Key）", block(g.snippet),
     g.verify, result, mcpError, mcpRemove,
     `## 使用 CLI · ${g.platform}（可代替 MCP）`,
     "先运行 vcl --help，已有客户端可以跳过安装。",
     hasCli ? g.install : "当前平台没有独立包。尚未安装 vcl 请改用 MCP。",
-    block(g.base), g.credential,
+    g.cliSetup, block(g.base), g.credential,
     block(cliCommands), g.cliVerify, cliError, cliRemove,
     `## Skill · ${g.skill.title}（可选）`,
     "先接通 MCP 或 CLI。岗位包依赖基础包 vc-link，每个包包含同名目录下的 SKILL.md。",
-    g.client.skills, g.skillVerify, skillError,
+    g.skillSetup, g.client.skills, g.skillVerify, skillError,
     "## 所选文件",
     "来源：VC Link 项目构建。仅从可信入口下载，请核对文件名、系统和校验值。没有匹配包时可直接使用 MCP。",
     ...packages,

@@ -2,11 +2,11 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ref } from "vue";
 import { copyText } from "../src/lib/clipboard";
-import { createGuide, markdown, untrusted } from "../src/lib/integrations/guide";
+import { createGuide, markdown, pathPlaceholder } from "../src/lib/integrations/guide";
 import IntegrationsView from "../src/views/IntegrationsView.vue";
 
 const trusted = ref(true);
-vi.mock("../src/lib/trust", () => ({ get trustedEntry() { return trusted; } }));
+vi.mock("../src/lib/trust", () => ({ get trustedEntry() { return trusted; }, get recoveryEnabled() { return trusted; } }));
 vi.mock("../src/lib/bundles", () => ({ bundles: [], skillSource: {} }));
 vi.mock("../src/lib/clipboard", () => ({ copyText: vi.fn() }));
 vi.mock("../src/lib/toast", () => ({ toast: { success: vi.fn(), info: vi.fn() } }));
@@ -37,7 +37,7 @@ describe("Agent guide", () => {
   it("uses the selected client and role for a self-contained, read-only guide", () => {
     const guide = createGuide("qoder", "Windows", "pm", origin);
     const text = markdown(guide, []);
-    for (const expected of [guide.setup, guide.verify, guide.snippet, guide.base, guide.cliVerify, guide.skillVerify]) {
+    for (const expected of [guide.setup, guide.verify, guide.snippet, guide.base, guide.cliSetup, guide.cliVerify, guide.skillSetup, guide.skillVerify]) {
       expect(text).toContain(expected);
     }
     expect(text).toContain("vc-link-pm");
@@ -49,10 +49,14 @@ describe("Agent guide", () => {
 
   it("never generates address-bearing content without a trusted origin", () => {
     const guide = createGuide("codex", "macOS", "pm", null);
-    expect(guide.setup).toBeNull();
+    for (const prompt of [guide.setup, guide.cliSetup]) {
+      expect(prompt.split(pathPlaceholder)).toHaveLength(2);
+      expect(prompt).toContain("先问我");
+      expect(prompt).not.toMatch(/https?:|vcl_[a-z0-9]{8}_/i);
+    }
     expect(guide.snippet).toBeNull();
     expect(guide.base).toBeNull();
-    expect(markdown(guide, [])).toBe(untrusted);
+    expect(markdown(guide, [])).toBe("");
   });
 });
 
@@ -72,7 +76,7 @@ describe("Agent onboarding", () => {
     vi.mocked(copyText).mockReset();
   });
 
-  it("advances only after a successful copy and resets when switching client", async () => {
+  it("keeps the prompt available on copy failure and switches client without stale configuration", async () => {
     const { page, button } = openPage();
     vi.mocked(copyText).mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     await button("复制给 Codex").trigger("click");
@@ -80,11 +84,14 @@ describe("Agent onboarding", () => {
     expect(button("复制给 Codex").exists()).toBe(true);
     await button("复制给 Codex").trigger("click");
     await flushPromises();
-    expect(button("复制 MCP 地址").exists()).toBe(true);
+    expect(copyText).toHaveBeenCalledTimes(2);
     expect(copyText).toHaveBeenCalledWith(expect.stringContaining(window.location.origin + "/mcp"));
     await button("Qoder").trigger("click");
     expect(button("复制给 Qoder").exists()).toBe(true);
     expect(page.text()).not.toContain("codex mcp add");
+    await button("MCP").trigger("click");
+    await page.get("summary").trigger("click");
+    expect(button("复制 MCP 地址").exists()).toBe(true);
     page.unmount();
   });
 
@@ -102,32 +109,41 @@ describe("Agent onboarding", () => {
     page.unmount();
   });
 
-  it("keeps all four tabs readable without enabling configuration or downloads on untrusted entries", async () => {
+  it("copies only neutral prompts on public entries, including client and role changes", async () => {
     trusted.value = false;
     const { page, button } = openPage();
-    expect(button("下载当前指引").attributes("disabled")).toBeDefined();
-    for (const [tab, content] of [
-      ["下载安装配置指引", "MCP 服务器"],
-      ["MCP", "Streamable HTTP"],
-      ["CLI", "vcl inbox --json"],
-      ["Skill", "vc-link-dev"],
-    ]) {
-      await button(tab).trigger("click");
-      expect(page.get('[role="tabpanel"]').text()).toContain(content);
-      expect(page.text()).toContain(untrusted);
-      expect(page.text()).not.toMatch(/VCL_API_KEY|复制给|\/mcp/);
+    vi.mocked(copyText).mockResolvedValue(true);
+    const check = async (label: string, expected: string) => {
+      await button(label).trigger("click");
+      await flushPromises();
+      const prompt = vi.mocked(copyText).mock.lastCall?.[0] ?? "";
+      expect(prompt).toContain(expected);
+      expect(prompt).not.toMatch(/https?:|vcl_[a-z0-9]{8}_/i);
+      expect(page.text()).not.toMatch(/HTTPS|预览模式|下载当前指引|复制 MCP 地址|Settings|设置 →/);
       expect(page.text()).not.toContain(window.location.origin);
-      expect(page.findAll("button").some(item => item.text().startsWith("复制"))).toBe(false);
-      expect(page.find("a").exists()).toBe(false);
+      expect(page.find('[role="alert"],a[download]').exists()).toBe(false);
+      return prompt;
+    };
+    for (const [agent, term] of [["Codex", "codex mcp add"], ["Qoder", "连接器"], ["DeepSeek Harness", "自定义 profile"]]) {
+      await button(agent).trigger("click");
+      const prompt = await check("复制给 " + agent, term);
+      expect(prompt.split("\n")[0]).toContain(pathPlaceholder);
+      expect(prompt).toContain(agent);
+      expect(prompt).toContain("whoami 和 my_inbox");
     }
-    await page.get("select").setValue("qa");
-    expect(page.text()).toContain("vc-link-qa");
     await button("MCP").trigger("click");
-    await button("Qoder").trigger("click");
-    expect(page.text()).toContain("添加自定义 MCP");
-    await button("DeepSeek Harness").trigger("click");
-    expect(page.text()).toContain("Settings");
-    expect(copyText).not.toHaveBeenCalled();
+    await check("复制给 DeepSeek Harness", "Streamable HTTP");
+    await button("CLI").trigger("click");
+    await button("Windows").trigger("click");
+    const cli = await check("复制给 DeepSeek Harness", "vcl inbox --json");
+    expect(cli).toContain("Windows");
+    expect(cli).toContain(pathPlaceholder);
+    expect(page.text()).not.toContain("复制只读命令");
+    await button("Skill").trigger("click");
+    await page.get("select").setValue("qa");
+    const skill = await check("复制 Skill 安装提示词", "vc-link-qa");
+    expect(skill).not.toContain(pathPlaceholder);
+    expect(skill).not.toContain("vc-link-dev");
     page.unmount();
   });
 });

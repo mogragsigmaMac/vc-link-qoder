@@ -15,8 +15,10 @@ export async function copyText(text: string): Promise<boolean> {
   holder.style.opacity = "0";
   // Inside the open dialog, because its focus trap would take focus back from the page body.
   (document.querySelector(".ant-modal-content") ?? document.body).append(holder);
-  holder.select();
-  const copied = document.execCommand("copy");
-  holder.remove();
-  return copied;
+  try {
+    holder.select();
+    return document.execCommand("copy");
+  } finally {
+    holder.remove();
+  }
 }

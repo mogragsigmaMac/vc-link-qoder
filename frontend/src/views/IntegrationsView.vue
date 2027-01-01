@@ -1,31 +1,29 @@
 <script setup lang="ts">
-import { ApiOutlined, ArrowRightOutlined, CodeOutlined, DownloadOutlined, RobotOutlined, SafetyOutlined } from "@ant-design/icons-vue";
-import { Alert, Button } from "ant-design-vue";
+import { ApiOutlined, ArrowRightOutlined, CodeOutlined, DownloadOutlined, RobotOutlined } from "@ant-design/icons-vue";
+import { Button } from "ant-design-vue";
 import { computed, nextTick, ref } from "vue";
-import { RouterLink } from "vue-router";
 import type { Role } from "../api/types";
 import PageHeader from "../components/PageHeader.vue";
 import WorkPage from "../components/WorkPage.vue";
 import StatusTag from "../components/StatusTag.vue";
 import BundleDownload from "../components/integrations/BundleDownload.vue";
 import GuideText from "../components/integrations/GuideText.vue";
+import SetupPrompt from "../components/integrations/SetupPrompt.vue";
 import McpSteps from "../components/integrations/McpSteps.vue";
 import { bundles, skillSource } from "../lib/bundles";
 import {
-  clients, skills, tabs, createGuide, markdown, untrusted, result, cliCommands, cliError,
+  clients, skills, tabs, createGuide, markdown, result, cliCommands, cliError,
   cliReads, cliRemove, cliWrite, skillError, type Agent, type Platform,
 } from "../lib/integrations/guide";
 import { trustedEntry } from "../lib/trust";
 import { session } from "../state/session";
 
 const icons = { codex: CodeOutlined, qoder: RobotOutlined, dsh: ApiOutlined };
-const previewLabel = window.location.protocol === "http:" ? "当前为 HTTP 预览模式" : "当前入口仅供预览";
 const platforms: Platform[] = ["macOS", "Windows"];
 const tab = ref(0);
 const agent = ref<Agent>("codex");
 const platform = ref<Platform>(navigator.userAgent.includes("Windows") ? "Windows" : "macOS");
 const profile = ref<Role>(session.principal?.role ?? "admin");
-const full = ref(false);
 const guide = computed(() => createGuide(
   agent.value, platform.value, profile.value, trustedEntry.value ? window.location.origin : null,
 ));
@@ -63,11 +61,11 @@ async function switchTab(index: number) {
     <div class="onboarding">
       <PageHeader
         title="Agent 接入中心"
-        description="连接本地 Agent，直接在对话中查询项目和待办。"
+        description="选择 Agent，复制配置提示词，补上本机 Key 文件路径即可开始配置。"
       >
         <template #actions>
           <Button
-            :disabled="!trustedEntry"
+            v-if="trustedEntry"
             @click="download"
           >
             <template #icon>
@@ -106,37 +104,8 @@ async function switchTab(index: number) {
         role="tabpanel"
         :aria-labelledby="`guide-tab-${tab}`"
       >
-        <Alert
-          v-if="!trustedEntry"
-          type="warning"
-          show-icon
-          :message="previewLabel + '。' + untrusted"
-        />
         <section class="card">
-          <div class="line">
-            <h2>你在用哪个 Agent？</h2>
-            <div
-              v-if="tab === 0"
-              class="segments"
-              role="group"
-              aria-label="指引显示方式"
-            >
-              <button
-                type="button"
-                :aria-pressed="!full"
-                @click="full = false"
-              >
-                分步看
-              </button>
-              <button
-                type="button"
-                :aria-pressed="full"
-                @click="full = true"
-              >
-                完整清单
-              </button>
-            </div>
-          </div>
+          <h2>你在用哪个 Agent？</h2>
           <div
             class="agents"
             role="group"
@@ -181,7 +150,6 @@ async function switchTab(index: number) {
         <McpSteps
           v-if="tab < 2"
           :key="agent + tab"
-          v-model:full="full"
           class="card"
           :guide="guide"
           :manual="tab === 1"
@@ -211,12 +179,16 @@ async function switchTab(index: number) {
             </div>
           </div>
           <p>vcl 可独立查询任务和上传本地文件，无需配置 MCP。先运行 <code>vcl --help</code>，已安装可从第 2 步开始。</p>
+          <SetupPrompt
+            :client="guide.client.name"
+            :text="guide.cliSetup"
+          />
           <h3>1 按设备架构选择 {{ platform }} 安装包</h3>
           <p
             v-if="cli.length"
             class="muted"
           >
-            {{ platform === "macOS" ? "在“关于本机”查看芯片。Apple 芯片选 arm64，Intel 芯片选 x86_64。" : "在“设置 → 系统 → 系统信息”查看系统类型。x64 处理器选 x86_64。" }}
+            {{ platform === "macOS" ? "在“关于本机”查看芯片。Apple 芯片选 arm64，Intel 芯片选 x86_64。" : "在系统信息中查看系统类型。x64 处理器选 x86_64。" }}
           </p>
           <BundleDownload
             v-for="file in cli"
@@ -250,8 +222,7 @@ async function switchTab(index: number) {
             {{ guide.credential }}
           </p>
           <p v-else>
-            VCL_BASE_URL 是 VC Link 的服务根地址，不是 MCP 端点。可信入口会提供适用于
-            {{ platform }} 的地址设置命令。请勿把当前页面地址用作带凭据的连接地址。
+            VCL_BASE_URL 是 VC Link 的服务根地址，不是 MCP 端点。{{ guide.credential }}
           </p>
           <h3>3 先在终端查询，再交给 Agent 验证</h3>
           <GuideText
@@ -260,6 +231,7 @@ async function switchTab(index: number) {
             label="复制只读命令"
           />
           <GuideText
+            prompt
             :text="guide.cliVerify"
             label="复制验证语"
           />
@@ -298,6 +270,11 @@ async function switchTab(index: number) {
             </select>
           </div>
           <p>先通过 MCP 或 CLI 接入。基础包用于确认身份、查询待办和追踪关联。岗位包依赖基础包，不改变账号权限。每个 ZIP 包含同名文件夹和 SKILL.md。</p>
+          <GuideText
+            prompt
+            :text="guide.skillSetup"
+            label="复制 Skill 安装提示词"
+          />
           <h3>{{ trustedEntry ? "1 预览并下载，已安装的包可跳过" : "1 预览技能内容，可在上方切换岗位" }}</h3>
           <template
             v-for="{ name, file } in selectedSkills"
@@ -323,6 +300,7 @@ async function switchTab(index: number) {
           <p>{{ guide.client.skills }}</p>
           <h3>3 确认已调用 {{ guide.skill.name }}</h3>
           <GuideText
+            prompt
             :text="guide.skillVerify"
             label="复制试用语"
           />
@@ -332,17 +310,6 @@ async function switchTab(index: number) {
             <p>{{ skillError }}</p>
           </details>
         </section>
-
-        <p
-          v-if="trustedEntry"
-          class="footnote muted"
-        >
-          <SafetyOutlined aria-hidden="true" />
-          请在本机填写个人 Key，不要发给 Agent。
-          <RouterLink to="/me/keys">
-            我的 Key
-          </RouterLink>
-        </p>
       </div>
     </div>
   </WorkPage>
@@ -514,7 +481,7 @@ select {
   border-radius: var(--radius);
 }
 
-.footnote, .muted {
+.muted {
   font-size: var(--font-sm);
 }
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { CopyOutlined, KeyOutlined } from "@ant-design/icons-vue";
-import { Alert, Button, Skeleton } from "ant-design-vue";
+import { CopyOutlined, DownloadOutlined, KeyOutlined } from "@ant-design/icons-vue";
+import { Alert, Button, Popconfirm, Skeleton } from "ant-design-vue";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { myKeys } from "../api/session";
@@ -28,7 +28,7 @@ const keys = computed(() => [...(data.value ?? [])].sort(
   <WorkPage>
     <PageHeader
       title="我的 Key"
-      description="按用途选择自己的 Key。复制后请在本机凭据设置中使用，不要粘贴到对话中。"
+      description="接入 Agent 时只提供本机 .key 文件路径，不要粘贴 Key 或上传文件。"
     >
       <template #actions>
         <RouterLink :to="{ name: 'integrations' }">
@@ -43,8 +43,8 @@ const keys = computed(() => [...(data.value ?? [])].sort(
       <Alert
         v-if="!recoveryEnabled"
         show-icon
-        type="warning"
-        :message="trustedEntry ? '取回服务暂不可用，请联系管理员。' : '当前仅显示前缀，请从管理员提供的可信入口复制。'"
+        type="info"
+        :message="trustedEntry ? '取回服务暂不可用，可使用已保存的个人文件。' : '此处只显示前缀。已有个人文件可直接使用，下载或复制请使用管理员提供的可信入口。'"
       />
       <ErrorNotice
         v-if="error"
@@ -83,22 +83,44 @@ const keys = computed(() => [...(data.value ?? [])].sort(
           v-if="unavailableReason(key)"
           class="muted"
         >{{ unavailableReason(key) }}</span>
-        <Button
+        <div
           v-else
-          :type="key.key_id === currentId ? 'primary' : 'default'"
-          :aria-label="key.key_id === currentId ? '复制我的 Key' : '复制 Key ' + key.prefix"
-          :loading="pending === key.key_id"
-          :disabled="pending !== null"
-          @click="request(key, 'copy')"
+          class="actions"
         >
-          <template #icon>
-            <CopyOutlined aria-hidden="true" />
-          </template>
-          {{ key.key_id === currentId ? "复制我的 Key" : "复制 Key" }}
-        </Button>
+          <Button
+            :type="key.key_id === currentId ? 'primary' : 'default'"
+            :aria-label="key.key_id === currentId ? '复制我的 Key' : '复制 Key ' + key.prefix"
+            :loading="pending === key.key_id"
+            :disabled="pending !== null"
+            @click="request(key, 'copy')"
+          >
+            <template #icon>
+              <CopyOutlined aria-hidden="true" />
+            </template>
+            {{ key.key_id === currentId ? "复制我的 Key" : "复制 Key" }}
+          </Button>
+          <Popconfirm
+            v-if="key.user === session.principal?.user.name"
+            :title="'下载 ' + key.prefix + ' 的明文 Key？仅保存在本机私有目录，不放入共享盘或代码仓库。'"
+            ok-text="确认下载"
+            cancel-text="取消"
+            :disabled="pending !== null"
+            @confirm="request(key, 'download')"
+          >
+            <Button
+              :aria-label="'下载 .key 文件 ' + key.prefix"
+              :disabled="pending !== null"
+            >
+              <template #icon>
+                <DownloadOutlined aria-hidden="true" />
+              </template>
+              下载 .key 文件
+            </Button>
+          </Popconfirm>
+        </div>
       </article>
       <p class="muted">
-        旧 Key 没有可恢复的副本时，请联系管理员补发。怀疑泄露时立即联系管理员更换。
+        文件为明文，请设为仅本人可读（macOS / Linux 权限 600）。旧 Key 无副本且本机文件已丢失时，请联系管理员补发。
       </p>
     </section>
   </WorkPage>
@@ -122,6 +144,7 @@ const keys = computed(() => [...(data.value ?? [])].sort(
 }
 
 article,
+.actions,
 h2 {
   display: flex;
   flex-wrap: wrap;

@@ -41,7 +41,7 @@ def skill(name: str) -> dict:
     return {
         "kind": "skill",
         "name": name,
-        "version": "1.0.0",
+        "version": "1.1.0" if name == "vc-link" else "1.0.0",
         "platform": "all",
         "arch": "all",
         "filename": filename,

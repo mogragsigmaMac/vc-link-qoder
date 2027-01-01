@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { retrieveKey } from "../src/api/session";
 import type { ApiKey } from "../src/api/types";
 import { useKeyAccess } from "../src/composables/useKeyAccess";
+import { trustedEntry } from "../src/lib/trust";
 import { toast } from "../src/lib/toast";
 
 vi.mock("../src/api/session", () => ({ retrieveKey: vi.fn() }));
 vi.mock("../src/lib/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../src/lib/trust", () => ({ trustedEntry: { value: true }, recoveryEnabled: { value: true } }));
-vi.mock("../src/state/session", () => ({ session: { principal: { key_id: "current" } } }));
+vi.mock("../src/state/session", () => ({ session: { principal: { key_id: "current", user: { name: "测试" } } } }));
 
 const key: ApiKey = {
   key_id: "current", prefix: "12345678", label: "办公", user: "测试", role: "dev",
@@ -36,6 +37,7 @@ describe("Key retrieval", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     vi.resetAllMocks();
   });
 
@@ -73,6 +75,46 @@ describe("Key retrieval", () => {
     await action;
     expect(writeText).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
+  it("does not retrieve another user's Key, an inactive Key, or a Key over an untrusted entry for export", async () => {
+    const page = mount(host);
+    await page.vm.request({ ...key, user: "别人" }, "download");
+    await page.vm.request({ ...key, recoverable: false }, "download");
+    await page.vm.request({ ...key, expires_at: "2001-01-01T00:00:00Z" }, "download");
+    await page.vm.request({ ...key, revoked_at: new Date().toISOString() }, "download");
+    Object.assign(trustedEntry, { value: false });
+    try {
+      await page.vm.request(key, "download");
+    } finally {
+      Object.assign(trustedEntry, { value: true });
+    }
+    expect(retrieveKey).not.toHaveBeenCalled();
+    page.unmount();
+  });
+
+  it("saves only the selected original without rendering or copying it, then revokes the URL", async () => {
+    const page = mount(host);
+    const createObjectURL = vi.fn().mockReturnValue("blob:test");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.mocked(retrieveKey).mockResolvedValue("vcl_12345678_synthetic");
+    const late = page.vm.request(key, "download");
+    window.dispatchEvent(new Event("pagehide"));
+    await late;
+    expect(createObjectURL).not.toHaveBeenCalled();
+    await page.vm.request({ ...key, prefix: "87654321" }, "download");
+    expect(createObjectURL).not.toHaveBeenCalled();
+    await page.vm.request(key, "download");
+    expect(click).toHaveBeenCalledOnce();
+    expect(click.mock.instances[0]).toHaveProperty("download", "vc-link-12345678.key");
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+    expect(writeText).not.toHaveBeenCalled();
+    expect(page.text()).toBe("");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:test");
     page.unmount();
   });
 

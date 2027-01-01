@@ -72,14 +72,15 @@ async function guide(page) {
   await expect(heading(page, "Agent 接入中心")).toBeVisible();
   for (const name of ["Codex", "Qoder", "DeepSeek Harness"]) {
     await button(page, name).click();
-    await copyGuide(page, "复制给 " + name, [name, "/mcp"]);
+    await copyGuide(page, "复制给 " + name, [name, url + "/mcp", "【本机 .key 文件的绝对路径】", "whoami", "my_inbox"]);
     const opened = page.waitForEvent("download");
     await button(page, "下载当前指引").click();
     const file = await opened;
     const text = fs.readFileSync(await file.path(), "utf8");
     expect(text === scrub(text)).toBe(true);
     expect(text).toContain(name);
-    for (const term of ["/mcp", "whoami", "my_inbox"]) expect(text).toContain(term);
+    for (const term of ["/mcp", "whoami", "my_inbox", "Key 文件路径", "仅向 vcl 子进程"]) expect(text).toContain(term);
+    expect(text).not.toMatch(/设置 → MCP|Settings →|添加自定义 MCP/);
     expect(text).not.toMatch(/<!doctype html/i);
     const snippet = text.split("\n```\n")[1];
     if (name === "Codex") {
@@ -110,11 +111,15 @@ async function guide(page) {
     const content = page.getByRole("tabpanel").filter({ visible: true });
     for (const term of terms) await expect(content).toContainText(term);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (tab === "CLI") {
+      await copyGuide(page, "复制给 DeepSeek Harness", ["Key 文件路径", "VCL_BASE_URL：" + url, "vcl inbox --json"]);
+    }
     if (tab === "Skill") {
       const manifest = JSON.parse(fs.readFileSync(path.join(proof, "downloads.json"), "utf8"));
       for (const item of manifest.filter(file => file.kind === "skill")) {
         const role = item.name.split("-")[2] || "admin";
         await page.getByLabel("选择 Skill").selectOption(role);
+        await copyGuide(page, "复制 Skill 安装提示词", [item.name, "DeepSeek Harness", "不读取凭据"]);
         const done = page.waitForEvent("download");
         await link(page, "下载 " + item.name + " ZIP").click();
         const download = await done;
@@ -199,6 +204,7 @@ async function adminCopy(browser) {
   await heading(page, "Key 管理").waitFor();
   const row = page.getByRole("row").filter({ hasText: keys[0].slice(4, 12) });
   await expect(row).toContainText(users[0]);
+  await expect(page.getByRole("button", { name: /下载.*\.key/ })).toHaveCount(0);
   const text = await page.locator("main").innerText();
   if (scrub(text) !== text) throw Error("Admin list renders a raw Key");
   const reveal = row.getByRole("button", { name: /查看.*Key/ });
@@ -242,6 +248,29 @@ async function account(browser) {
     if (!content.includes(keys[1].slice(4, 12))) throw Error("Current key prefix not listed");
     await capture(page, "personal-keys", "Only own masked keys, current key marked");
     await checkCopy(page, button(page, "复制我的 Key"), keys[1], "KEY-01");
+    const prefix = keys[1].slice(4, 12);
+    const save = button(page, "下载 .key 文件 " + prefix);
+    let requests = 0;
+    page.on("request", request => {
+      if (request.url().endsWith("/reveal")) requests++;
+    });
+    await save.click();
+    await button(page, "取消").click();
+    expect(requests).toBe(0);
+    await save.click();
+    const pending = page.waitForEvent("download");
+    await button(page, "确认下载").click();
+    const file = await pending;
+    try {
+      expect(requests).toBe(1);
+      expect(file.suggestedFilename()).toBe("vc-link-" + prefix + ".key");
+      expect(fs.readFileSync(await file.path(), "utf8") === keys[1]).toBe(true);
+      expect(await page.evaluate(() => window.consumeCopy() === undefined)).toBe(true);
+      expect((await page.locator("body").innerText()).includes(keys[1])).toBe(false);
+      report.entries.push({ name: "personal-file", action: "Confirmed single own Key download; matched issued value" });
+    } finally {
+      await file.delete();
+    }
   }
   await page.close();
 
