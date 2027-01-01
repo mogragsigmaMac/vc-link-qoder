@@ -5,6 +5,7 @@ import { ref } from "vue";
 import type { IssuedKey } from "../../api/types";
 import { copyText } from "../../lib/clipboard";
 import { toast } from "../../lib/toast";
+import { recoveryEnabled } from "../../lib/trust";
 
 const props = defineProps<{ issued: IssuedKey }>();
 const emit = defineEmits<{ close: [] }>();
@@ -17,7 +18,6 @@ async function copy(): Promise<void> {
 </script>
 
 <template>
-  <!-- Closing destroys the only copy, so a stray click on the backdrop must not do it. -->
   <Modal
     open
     :title="`${issued.user} 的新 Key`"
@@ -29,8 +29,10 @@ async function copy(): Promise<void> {
       <Alert
         type="warning"
         show-icon
-        message="这把 Key 只显示这一次"
-        description="关闭后无法再次查看。请现在复制，并通过安全渠道交给本人。"
+        :message="issued.recoverable ? '请妥善保管这把 Key' : '这把 Key 只显示这一次'"
+        :description="issued.recoverable && recoveryEnabled
+          ? '成员可在“我的 Key”中复制，管理员可在本页按需查看。请通过安全渠道交给本人。'
+          : '当前入口不支持再次取回。请妥善保存，并通过安全渠道交给本人。'"
       />
       <div class="key">
         <code

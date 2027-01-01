@@ -1,0 +1,34 @@
+name: Build vcl clients
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          version: "0.11.14"
+      - name: Build, extract and test vcl
+        run: python -I scripts/cli/build.py --output cli-artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vcl-${{ matrix.os }}
+          path: cli-artifacts/
+          if-no-files-found: error
+          compression-level: 0

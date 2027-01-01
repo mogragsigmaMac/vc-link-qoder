@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "bundles": "python3 ../scripts/build-bundles.py",
+    "predev": "npm run bundles",
+    "prebuild": "npm run bundles",
+    "pretest": "npm run bundles",
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",

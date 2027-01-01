@@ -69,6 +69,8 @@ from vcl.adapters.api.schemas import (
     UserDisableRequest,
     UserRoleRequest,
 )
+from vcl.adapters.api.web import require_trusted_origin
+from vcl.adapters.api.web import router as web_router
 from vcl.adapters.mcp.auth import McpAuthMiddleware
 from vcl.adapters.mcp.server import mcp
 from vcl.domain.enums import EntityKind, RefIntent
@@ -127,6 +129,7 @@ app.add_exception_handler(DomainError, domain_error_handler)
 app.add_exception_handler(RequestValidationError, request_validation_handler)
 app.include_router(browse_router)
 app.include_router(qa_router)
+app.include_router(web_router)
 
 
 def _principal(request: Request, session: Session, *, audit_action: str | None = None) -> Any:
@@ -161,13 +164,16 @@ def login(
     response: Response,
     session: Session = Depends(get_session, scope="function"),
 ) -> LoginResponse:
-    result = login_with_api_key(session, body.api_key)
-    secure = request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https"
+    if body.remember_device:
+        require_trusted_origin(request)
+    result = login_with_api_key(session, body.api_key, remember_device=body.remember_device)
+    response.headers["Cache-Control"] = "no-store"
     response.set_cookie(
         SESSION_COOKIE,
         result.token,
         httponly=True,
-        secure=secure,
+        secure=request.url.scheme == "https",
+        expires=result.expires_at if body.remember_device else None,
         samesite="lax",
         path="/",
     )
@@ -175,7 +181,7 @@ def login(
     return LoginResponse(
         user=data["user"],  # type: ignore[arg-type]
         role=result.principal.role,
-        expires_at=result.expires_at_iso,
+        expires_at=result.expires_at.isoformat(),
     )
 
 
@@ -294,8 +300,10 @@ def api_disable_user(
 def api_issue_key(
     body: KeyIssueRequest,
     request: Request,
+    response: Response,
     session: Session = Depends(get_session, scope="function"),
-) -> dict[str, str | None]:
+) -> dict[str, str | bool | None]:
+    response.headers["Cache-Control"] = "no-store"
     return issue_user_key(
         session,
         _principal(request, session),

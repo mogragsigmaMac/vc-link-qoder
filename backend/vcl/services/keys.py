@@ -15,6 +15,7 @@ from vcl.domain.keys import issue_key
 from vcl.domain.principal import Principal
 from vcl.domain.rbac import Operation, require_operation
 from vcl.services.audit import record_audit
+from vcl.services.key_recovery import encrypt_key
 
 
 def issue_user_key(
@@ -24,7 +25,7 @@ def issue_user_key(
     user_name: str,
     label: str | None = None,
     expires_days: int | None = None,
-) -> dict[str, str | None]:
+) -> dict[str, str | bool | None]:
     require_operation(principal, Operation.MANAGE_KEYS)
     user = session.exec(select(User).where(User.name == user_name.strip())).first()
     if user is None:
@@ -34,7 +35,7 @@ def issue_user_key(
     if expires_days is not None and expires_days < 1:
         raise DomainError(ErrorCode.VALIDATION_ERROR, "expires-days must be >= 1")
 
-    issued = _issue_unique_key(
+    row, plaintext = create_key(
         session,
         user=user,
         label=(label or "issued").strip() or "issued",
@@ -45,14 +46,27 @@ def issue_user_key(
         session,
         channel=Channel(principal.channel.value),
         action="admin.key.issue",
-        summary=f"issued key {issued['key_prefix']} for {user.name}",
+        summary=f"issued key {row.prefix} for {user.name}",
         actor_user_id=principal.user.id,
         api_key_id=principal.key_id,
         target_kind="api_key",
-        target_id=str(issued["key_id"]),
+        target_id=str(row.id),
     )
     session.flush()
-    return issued
+    return {
+        "user": user.name,
+        "user_id": str(user.id),
+        "role": user.role,
+        "key_id": str(row.id),
+        "key_prefix": row.prefix,
+        "label": row.label,
+        "api_key": plaintext,
+        "recoverable": row.encrypted_key is not None,
+        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+        "note": "Save this key securely."
+        if row.encrypted_key is not None
+        else "This key has no recoverable copy. Save it securely now.",
+    }
 
 
 def list_keys(
@@ -60,9 +74,21 @@ def list_keys(
     principal: Principal,
     *,
     user_name: str | None = None,
-) -> list[dict[str, str | None]]:
+) -> list[dict[str, str | bool | None]]:
     require_operation(principal, Operation.MANAGE_KEYS)
+    return _key_metadata(session, user_name=user_name)
+
+
+def my_keys(session: Session, principal: Principal) -> list[dict[str, str | bool | None]]:
+    return _key_metadata(session, owner=principal.user.id)
+
+
+def _key_metadata(
+    session: Session, *, user_name: str | None = None, owner: UUID | None = None
+) -> list[dict[str, str | bool | None]]:
     statement = select(ApiKey, User).join(User, col(User.id) == col(ApiKey.user_id))
+    if owner is not None:
+        statement = statement.where(ApiKey.user_id == owner)
     if user_name:
         statement = statement.where(User.name == user_name.strip())
     rows = session.exec(statement.order_by(col(ApiKey.created_at))).all()
@@ -77,6 +103,7 @@ def list_keys(
             "revoked_at": api_key.revoked_at.isoformat() if api_key.revoked_at else None,
             "last_used_at": api_key.last_used_at.isoformat() if api_key.last_used_at else None,
             "last_channel": api_key.last_channel,
+            "recoverable": api_key.encrypted_key is not None,
         }
         for api_key, user in rows
     ]
@@ -159,14 +186,14 @@ def _would_lock_out_last_admin(session: Session, user: User, api_key: ApiKey) ->
     return len(active_keys) == 1 and active_keys[0].id == api_key.id
 
 
-def _issue_unique_key(
+def create_key(
     session: Session,
     *,
     user: User,
     label: str,
     created_by: UUID,
-    expires_days: int | None,
-) -> dict[str, str | None]:
+    expires_days: int | None = None,
+) -> tuple[ApiKey, str]:
     expires_at = utcnow() + timedelta(days=expires_days) if expires_days is not None else None
     for _ in range(8):
         issued = issue_key()
@@ -181,17 +208,8 @@ def _issue_unique_key(
             created_by=created_by,
             expires_at=expires_at,
         )
+        row.encrypted_key = encrypt_key(session, row, issued.plaintext)
         session.add(row)
         session.flush()
-        return {
-            "user": user.name,
-            "user_id": str(user.id),
-            "role": user.role,
-            "key_id": str(row.id),
-            "key_prefix": row.prefix,
-            "label": row.label,
-            "api_key": issued.plaintext,
-            "expires_at": expires_at.isoformat() if expires_at else None,
-            "note": "this key is shown only once; save it now",
-        }
+        return row, issued.plaintext
     raise DomainError(ErrorCode.CONFLICT, "could not allocate a unique API key prefix")

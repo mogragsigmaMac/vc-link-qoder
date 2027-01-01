@@ -4,7 +4,7 @@ VC Link is an internal multi-project workbench. One Python core serves three ent
 
 ## Scope
 
-- Current delivery is Phase 3, the complete MVP: identity and RBAC, traceability, builds, the QA loop with its landing gate, and the Vue web workbench over all of it.
+- Current delivery extends the Phase 3 MVP with V1 Agent onboarding, optional 7-day Web sessions, and individual Key recovery.
 
 ## Hard constraints
 
@@ -14,7 +14,7 @@ VC Link is an internal multi-project workbench. One Python core serves three ent
 - `vcl` is an HTTP client. It must not open the database. Credentials come from `VCL_API_KEY` or `~/.config/vcl/credentials` mode 600.
 - Keep `frontend/src/api/schema.d.ts` generated from the backend OpenAPI document. `make verify` fails on drift.
 - Every frontend call goes through `frontend/src/api/` with generated types. Colors, type sizes, and spacing come from `frontend/src/theme/tokens.ts`. Build pages from `frontend/src/components/`.
-- API keys are `vcl_<8-char-prefix>_<32-byte-base64url-secret>`. Store prefix + SHA-256 only.
+- API keys are `vcl_<8-char-prefix>_<32-byte-base64url-secret>`. Authenticate by prefix + SHA-256. V1 may also store an authenticated encrypted copy bound to the Key and owner. Keep decryption keys separate from the database and source. Never persist plaintext. Only the owner or an admin may request one active Key at a time via a trusted, same-origin, audited Web session. No bulk, CLI, or MCP retrieval. Legacy hash-only rows cannot be recovered.
 
 ## Verify
 

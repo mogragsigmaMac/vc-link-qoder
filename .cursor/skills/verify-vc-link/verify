@@ -1,0 +1,662 @@
+#!/usr/bin/env python3
+import argparse
+import asyncio
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import secrets
+import signal
+import socket
+import subprocess as sp
+import sys
+import tempfile
+import time
+import zipfile
+from contextlib import ExitStack
+from datetime import datetime
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+BACK = ROOT / "backend"
+FRONT = ROOT / "frontend"
+BIN = BACK / ".venv/bin"
+if Path(sys.prefix) != BIN.parent:
+    os.execv(BIN / "python", [str(BIN / "python"), "-B", *sys.argv])
+
+
+KEY = re.compile(r"vcl_[a-zA-Z0-9]{8}_[\w-]{43}")
+USERS = ["验收研发", "验收新人"]
+TITLE = "检查接入指引"
+
+
+def check(ok, reason):
+    if not ok:
+        raise RuntimeError(reason)
+
+
+def record(path, data):
+    text = json.dumps(data, indent=2, ensure_ascii=False)
+    check(not KEY.search(text), "Refusing to persist credentials")
+    path.write_text(text + "\n")
+
+
+def port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+def wait_for(probe, proc):
+    import httpx
+
+    until = time.monotonic() + 25
+    while time.monotonic() < until:
+        check(proc.poll() is None, f"{proc.args[0]} exited at launch")
+        try:
+            if probe():
+                return
+        except httpx.TransportError:
+            pass
+        time.sleep(0.15)
+    raise TimeoutError(f"{proc.args[0]} not ready")
+
+
+def stop(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except sp.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=5)
+
+
+def write_nginx(tmp, api, web):
+    site = (ROOT / "deploy/nginx-vc-link.conf").read_text()
+    for old, new in [
+        ("server 127.0.0.1:8000;", f"server 127.0.0.1:{api};"),
+        ("listen 80;", f"listen 127.0.0.1:{web};"),
+        ("root /opt/vc-link/frontend/dist;", f"root {tmp}/dist;"),
+    ]:
+        check(site.count(old) == 1, f"Nginx template drift: {old}")
+        site = site.replace(old, new)
+    mime = next(
+        p
+        for p in [
+            Path("/etc/nginx/mime.types"),
+            Path("/opt/homebrew/etc/nginx/mime.types"),
+            Path("/usr/local/etc/nginx/mime.types"),
+        ]
+        if p.exists()
+    )
+    (tmp / "nginx.conf").write_text(f"""
+daemon off;
+master_process off;
+pid {tmp}/nginx.pid;
+error_log stderr;
+events {{ worker_connections 256; }}
+http {{
+    include {mime};
+    access_log off;
+    client_body_temp_path {tmp}/body;
+    proxy_temp_path {tmp}/proxy;
+    fastcgi_temp_path {tmp}/fastcgi;
+    scgi_temp_path {tmp}/scgi;
+    uwsgi_temp_path {tmp}/uwsgi;
+    {site}
+}}
+""")
+
+
+def auth(key):
+    return {"Authorization": f"Bearer {key}"}
+
+
+def seed(client, admin):
+    def post(path, token=admin, **data):
+        response = client.post("/api/v1/" + path, json=data, headers=auth(token))
+        response.raise_for_status()
+        return response.json()
+
+    post("admin/projects", key="CHECK", name="接入验收")
+    people = []
+    for name in USERS:
+        post("admin/members", project="CHECK", user=name, role="dev")
+        people.append(
+            {
+                label: post("admin/keys", user=name, label=label)["api_key"]
+                for label in ("web", "agent")
+            }
+        )
+    post("admin/members/remove", project="CHECK", user=USERS[1])
+    task = post("tasks", people[0]["agent"], project="CHECK", title=TITLE, assignee=USERS[0])
+    expired = post("admin/keys", user=USERS[0], label="revoked")
+    post("admin/keys/revoke", prefix=expired["key_prefix"])
+    return people, task["code"], expired["api_key"]
+
+
+def check_ports(procs, ports):
+    for proc, number in zip(procs[1:], ports, strict=True):
+        sp.run(
+            [
+                "lsof",
+                "-nP",
+                "-a",
+                "-p",
+                str(proc.pid),
+                f"-iTCP:{number}",
+                "-sTCP:LISTEN",
+            ],
+            check=True,
+            stdout=sp.DEVNULL,
+        )
+
+
+def doctor(client, tmp, procs, ports, people):
+    import psycopg
+
+    check_ports(procs, ports)
+    health = client.get("/health").raise_for_status().json()
+    check(health["database"] == "ok" and health["app"] == "ok", "Unhealthy")
+    index = client.get("/").raise_for_status().content
+    check(index == (tmp / "dist/index.html").read_bytes(), "Not our build")
+    with psycopg.connect(host=str(tmp), user="probe", dbname="postgres", port=5432) as conn:
+        conn.read_only = True
+        check(
+            Path(conn.execute("show data_directory").fetchone()[0]).samefile(tmp / "db"),
+            "Wrong database",
+        )
+        for person, name in zip(people, USERS, strict=True):
+            for token in person.values():
+                row = conn.execute(
+                    """SELECT u.name FROM api_keys k JOIN users u ON u.id=k.user_id
+                    WHERE u.status='active' AND k.revoked_at IS NULL AND
+                    (k.expires_at IS NULL OR k.expires_at>now()) AND k.secret_hash=%s""",
+                    (hashlib.sha256(token.encode()).hexdigest(),),
+                ).fetchone()
+                check(row == (name,), "Inactive verification credential")
+    return {
+        "health": health,
+        "git": sp.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        "index_sha256": hashlib.sha256(index).hexdigest(),
+        "active": USERS,
+        "pid": [p.pid for p in procs],
+        "api_web_ports": ports,
+    }
+
+
+def launch(tmp, proof, stack, mode):
+    import httpx
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.upper().startswith(("VCL_", "PG", "DATABASE_URL"))
+    }
+    if "VCL_VERIFY_CHROMIUM" in os.environ:
+        env["VCL_VERIFY_CHROMIUM"] = os.environ["VCL_VERIFY_CHROMIUM"]
+    env.update(
+        DATABASE_URL=f"postgresql+psycopg://probe@/postgres?host={tmp}&port=5432",
+        VCL_DATA_DIR=str(tmp / "data"),
+        NO_PROXY="*",
+        no_proxy="*",
+        PYTHONDONTWRITEBYTECODE="1",
+    )
+    log = stack.enter_context((tmp / "services.log").open("w"))
+    procs = []
+
+    def start(*args):
+        proc = sp.Popen(args, cwd=BACK, env=env, stdout=log, stderr=log)
+        stack.callback(stop, proc)
+        procs.append(proc)
+        return proc
+
+    if mode != "checks":
+        sp.run(
+            ["npm", "run", "build", "--", "--outDir", tmp / "dist", "--emptyOutDir"],
+            cwd=FRONT,
+            env=env,
+            check=True,
+            stdout=log,
+        )
+    sp.run(
+        [
+            "initdb",
+            "-D",
+            tmp / "db",
+            "-U",
+            "probe",
+            "--encoding=UTF8",
+            "--locale=C",
+            "--auth-local=trust",
+            "--auth-host=reject",
+        ],
+        env=env,
+        check=True,
+        stdout=log,
+    )
+    db = start("postgres", "-D", tmp / "db", "-h", "", "-k", tmp, "-p", "5432")
+    wait_for(
+        lambda: (
+            sp.run(
+                [
+                    "pg_isready",
+                    "-h",
+                    tmp,
+                    "-p",
+                    "5432",
+                    "-U",
+                    "probe",
+                    "-d",
+                    "postgres",
+                ],
+                check=False,
+                env=env,
+                stdout=sp.DEVNULL,
+            ).returncode
+            == 0
+        ),
+        db,
+    )
+    if mode == "checks":
+        import psycopg
+
+        with psycopg.connect(host=str(tmp), user="probe", dbname="postgres", port=5432) as conn:
+            check(
+                Path(conn.execute("show data_directory").fetchone()[0]).samefile(tmp / "db"),
+                "Refusing to run destructive tests outside the private cluster",
+            )
+        for name in ("MAKEFLAGS", "MAKEOVERRIDES", "MFLAGS"):
+            env.pop(name, None)
+        sp.run(["make", "backend-verify", "frontend-verify"], cwd=ROOT, env=env, check=True)
+        return
+    web = port()
+    url = f"http://127.0.0.1:{web}"
+    env["VCL_TRUSTED_ORIGINS"] = url
+    if mode != "e2e":
+        env["VCL_KEY_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
+    sp.run([BIN / "alembic", "upgrade", "head"], cwd=BACK, env=env, check=True, stderr=log)
+    bootstrap = sp.check_output(
+        [BIN / "vcl-admin", "bootstrap", "--name", "验收管理员"],
+        cwd=BACK,
+        env=env,
+        text=True,
+    )
+    admin = KEY.search(bootstrap)
+    check(admin, "Bootstrap returned no key")
+    api = port()
+    while api == web:
+        api = port()
+    server = start(
+        BIN / "uvicorn",
+        "vcl.adapters.api.app:app",
+        "--workers",
+        "1",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(api),
+    )
+    wait_for(
+        lambda: httpx.get(f"http://127.0.0.1:{api}/health", trust_env=False, timeout=1).is_success,
+        server,
+    )
+    env.pop("VCL_KEY_ENCRYPTION_KEY", None)
+    write_nginx(tmp, api, web)
+    proxy = start("nginx", "-p", str(tmp) + "/", "-c", tmp / "nginx.conf", "-e", "stderr")
+    client = stack.enter_context(httpx.Client(base_url=url, trust_env=False, timeout=6))
+    wait_for(
+        lambda: (
+            (tmp / "nginx.pid").exists()
+            and (tmp / "nginx.pid").read_text().strip() == str(proxy.pid)
+            and client.get("/health").is_success
+        ),
+        proxy,
+    )
+    check_ports(procs, [api, web])
+    people, code, revoked = seed(client, admin.group())
+    result = doctor(client, tmp, procs, [api, web], people)
+    record(proof / "doctor.json", result)
+    print("doctor PASS", url, code, flush=True)
+    if mode == "e2e":
+        suite = sp.run(
+            [
+                FRONT / "node_modules/.bin/playwright",
+                "test",
+                "--trace",
+                "off",
+                "--reporter=list",
+                "--output",
+                tmp / "pw-results",
+            ],
+            cwd=FRONT,
+            env={**env, "VCL_E2E_BASE_URL": url, "VCL_E2E_ADMIN_KEY": admin.group()},
+            check=False,
+            text=True,
+            stdout=sp.PIPE,
+            stderr=sp.STDOUT,
+        )
+        output = KEY.sub("[redacted]", suite.stdout)
+        print(output)
+        record(proof / "e2e.json", {"exit": suite.returncode, "output": output})
+        suite.check_returncode()
+    elif mode != "doctor":
+        if mode == "v1":
+            check_downloads(client, proof)
+        access_ok = mode != "account" or key_access(url, api, admin.group(), people, proof, tmp)
+        drive(
+            client,
+            env,
+            proof,
+            url,
+            mode,
+            people,
+            code,
+            revoked,
+            admin.group() if mode == "account" else None,
+        )
+        check(access_ok, "Key access gate failed; see access.json")
+    check(
+        "Traceback" not in (tmp / "services.log").read_text(),
+        "Unexpected server exception",
+    )
+
+
+def check_downloads(client, proof):
+    bundles = json.loads((FRONT / "src/generated/bundles.json").read_text())
+    expected = {"vc-link", "vc-link-pm", "vc-link-dev", "vc-link-qa"}
+    check({b["name"] for b in bundles if b["kind"] == "skill"} == expected, "Missing Skill")
+    for item in bundles:
+        response = client.get(item["url"]).raise_for_status()
+        check("attachment" in response.headers.get("content-disposition", ""), "Not a download")
+        data = response.content
+        check(len(data) == item["bytes"], "Wrong download size")
+        check(hashlib.sha256(data).hexdigest() == item["sha256"], "Wrong download digest")
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            check(archive.testzip() is None, "Damaged archive")
+            if item["kind"] == "skill":
+                name = item["name"] + "/SKILL.md"
+                check(archive.namelist() == [name], "Wrong Skill layout")
+                source = (FRONT / "src/skills" / name).read_bytes()
+                check(archive.read(name) == source and not KEY.search(source.decode()), "Bad Skill")
+            else:
+                binary = "vcl/vcl.cmd" if item["platform"] == "Windows" else "vcl/vcl"
+                check(binary in archive.namelist(), "Missing CLI")
+    check(client.get("/downloads/missing.zip").status_code == 404, "Missing file served as HTML")
+    record(proof / "downloads.json", bundles)
+
+
+async def mcp_read(url, token):
+    import httpx2
+    from fastmcp import Client
+    from fastmcp.client.transports import StreamableHttpTransport
+
+    transport = StreamableHttpTransport(
+        url + "/mcp",
+        headers=auth(token),
+        httpx_client_factory=lambda **kw: httpx2.AsyncClient(trust_env=False, **kw),
+    )
+    async with Client(transport, timeout=12) as client:
+        tools = {tool.name for tool in await client.list_tools()}
+        check({"whoami", "my_inbox"} <= tools, "Missing MCP tools")
+        return {name: (await client.call_tool(name, {})).data for name in ("whoami", "my_inbox")}
+
+
+def cli(env, url, token, command, expected, proof):
+    args = [os.environ.get("VCL_VERIFY_CLI", BIN / "vcl"), *command.split(), "--json"]
+    run = sp.run(
+        args,
+        check=False,
+        text=True,
+        capture_output=True,
+        timeout=120,
+        cwd=Path(env["VCL_DATA_DIR"]).parent,
+        env={**env, "VCL_API_KEY": token, "VCL_BASE_URL": url},
+    )
+    record(
+        proof,
+        {
+            "command": f"vcl {command} --json",
+            "executable": str(args[0]),
+            "exit": run.returncode,
+            "stdout": run.stdout,
+            "stderr": run.stderr,
+        },
+    )
+    check(run.returncode == expected, f"Unexpected CLI exit, see {proof}")
+    return json.loads(run.stdout)
+
+
+def check_read(who, inbox, channel, i, code):
+    check(who["channel"] == channel, f"Wrong channel: {channel}")
+    check(who["user"]["name"] == USERS[i] == inbox["user"], "Wrong user")
+    check(who["role"] == inbox["role"] == "dev", "Wrong role")
+    projects = ["CHECK"] if not i else []
+    check([p["key"] for p in who["projects"]] == projects, "Wrong membership")
+    check([p["project"] for p in inbox["projects"]] == projects, "Wrong inbox projects")
+    if not i:
+        group = inbox["projects"][0]
+        check(not group["feedback"] and not group["impact_flags"], "Unexpected work")
+        check(
+            [(t["code"], t["title"]) for t in group["dev_tasks"]] == [(code, TITLE)],
+            "Wrong task",
+        )
+
+
+def key_access(url, api, admin, people, proof, tmp):
+    import httpx
+    import psycopg
+
+    rows = []
+    schema = (
+        httpx.get(f"http://127.0.0.1:{api}/openapi.json", trust_env=False).raise_for_status().json()
+    )
+    route = "/api/v1/web/keys/{key_id}/reveal"
+    present = "post" in schema["paths"].get(route, {})
+    with httpx.Client(base_url=url, trust_env=False) as web:
+
+        def login(key):
+            web.cookies.clear()
+            web.post(
+                "/api/v1/auth/login", json={"api_key": key}, headers={"Origin": url}
+            ).raise_for_status()
+            identity = web.get("/api/v1/auth/whoami").raise_for_status().json()
+            check(identity["channel"] == "web", "Missing cookie session")
+            return identity["key_id"]
+
+        def exercise(case, expected, value=None, origin=url, bearer=None):
+            headers = {"Origin": origin}
+            if bearer:
+                headers.update(auth(bearer))
+            response = web.post(endpoint, headers=headers)
+            cache = "no-store" in response.headers.get("cache-control", "").lower()
+            correct = present and response.status_code == expected
+            if value is None:
+                correct = correct and not KEY.search(response.text)
+            else:
+                correct = correct and cache and response.json().get("api_key") == value
+            rows.append(
+                {
+                    "case": case,
+                    "expected": expected,
+                    "http": response.status_code,
+                    "route_present": present,
+                    "pass": bool(correct),
+                }
+            )
+
+        raw = people[0]["web"]
+        other_id = login(people[0]["agent"])
+        key_id = login(raw)
+        endpoint = route.format(key_id=other_id)
+        exercise("owner-agent-key", 200, people[0]["agent"])
+        endpoint = route.format(key_id=key_id)
+        exercise("owner-original", 200, raw)
+        exercise("wrong-origin", 403, origin="https://outside.invalid")
+        login(people[1]["web"])
+        exercise("other-employee", 403)
+        login(admin)
+        listed = web.get("/api/v1/admin/keys").raise_for_status()
+        check(not KEY.search(listed.text), "Admin list disclosed full credentials")
+        exercise("admin-for-employee", 200, raw)
+        web.cookies.clear()
+        exercise("signed-out", 401)
+        exercise("bearer-only", 401, bearer=admin)
+        lifetimes = []
+        for remember, expected in [(False, 43200), (True, 604800)]:
+            web.cookies.clear()
+            before = time.time()
+            response = web.post(
+                "/api/v1/auth/login",
+                headers={"Origin": url},
+                json={"api_key": raw, "remember_device": remember},
+            ).raise_for_status()
+            expires = datetime.fromisoformat(response.json()["expires_at"]).timestamp()
+            cookie = web.cookies["vcl_session"]
+            with psycopg.connect(host=str(tmp), user="probe", dbname="postgres", port=5432) as conn:
+                conn.read_only = True
+                stored = conn.execute(
+                    "SELECT expires_at FROM web_sessions WHERE id_hash=%s",
+                    (hashlib.sha256(cookie.encode()).hexdigest(),),
+                ).fetchone()[0]
+            lifetimes.append(
+                {
+                    "remember_device": remember,
+                    "expected_seconds": expected,
+                    "server_seconds": round(stored.timestamp() - before),
+                    "pass": abs(stored.timestamp() - expires) < 1
+                    and before + expected - 1 <= expires <= time.time() + expected + 1,
+                }
+            )
+        record(proof / "session.json", lifetimes)
+    record(proof / "access.json", rows)
+    print(
+        "Account failures:", [row["case"] for row in rows if not row["pass"]], lifetimes, flush=True
+    )
+    return all(row["pass"] for row in rows + lifetimes)
+
+
+def drive(client, env, proof, url, mode, people, code, revoked, admin):
+    if mode == "baseline":
+        for i, person in enumerate(people):
+            token = person["agent"]
+            who = cli(env, url, token, "auth whoami", 0, proof / f"who-{i}.json")
+            inbox = cli(env, url, token, "inbox", 0, proof / f"inbox-{i}.json")
+            check_read(who, inbox, "cli", i, code)
+            mcp = asyncio.run(mcp_read(url, token))
+            record(proof / f"mcp-{i}.json", mcp)
+            check_read(mcp["whoami"], mcp["my_inbox"], "mcp", i, code)
+        denied = cli(
+            env,
+            url,
+            people[1]["agent"],
+            f"task context {code} --project CHECK",
+            4,
+            proof / "forbidden.json",
+        )
+        check(
+            denied["error"]["code"] == "FORBIDDEN",
+            "Out-of-scope task was not forbidden",
+        )
+        invalid = cli(env, url, revoked, "auth whoami", 3, proof / "revoked.json")
+        check(invalid["error"]["code"] == "KEY_REVOKED", "Revoked Key accepted")
+        print(
+            "CLI + MCP identity, pending and empty inboxes; CLI negative cases PASS",
+            flush=True,
+        )
+    config = {
+        "url": url,
+        "proof": str(proof),
+        "mode": mode,
+        "users": USERS,
+        "title": TITLE,
+        "keys": [p["web"] for p in people],
+        "code": code,
+        "profile": str(Path(env["VCL_DATA_DIR"]).parent / "browser-profile"),
+        "admin": admin,
+    }
+    browser = sp.run(
+        ["node", HERE / "browser.cjs"],
+        check=False,
+        cwd=FRONT,
+        env=env,
+        input=json.dumps(config),
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    print(KEY.sub("[redacted]", browser.stdout + browser.stderr), flush=True)
+    after = client.get("/api/v1/inbox", headers=auth(people[0]["agent"])).raise_for_status().json()
+    record(proof / "readback.json", after)
+    check(
+        [t["code"] for t in after["projects"][0]["dev_tasks"]] == [code],
+        "Task list changed",
+    )
+    check(browser.returncode == 0, "Browser gate failed; see browser.json")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["doctor", "baseline", "v1", "account", "checks", "e2e"])
+    mode = parser.parse_args().mode
+    os.umask(0o077)
+    evidence = ROOT / ".run/verify-vc-link"
+    evidence.mkdir(parents=True, exist_ok=True)
+    proof = Path(tempfile.mkdtemp(dir=evidence, prefix=mode + "-"))
+    print("evidence:", proof, flush=True)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    passed = False
+    tmp = None
+    try:
+        with tempfile.TemporaryDirectory(dir="/tmp", prefix="vc-check-") as scratch:
+            tmp = Path(scratch)
+            try:
+                with ExitStack() as stack:
+                    launch(tmp, proof, stack, mode)
+            except Exception:
+                if (tmp / "services.log").exists():
+                    log = (tmp / "services.log").read_text()
+                    for line in log.splitlines()[-40:]:
+                        if re.search("ERROR|FATAL|emerg|Error:|Traceback|error TS", line):
+                            print(KEY.sub("[redacted]", line), file=sys.stderr)
+                raise
+        passed = True
+    finally:
+        status = {
+            "mode": mode,
+            "passed": passed,
+            "scratch_removed": tmp is None or not tmp.exists(),
+        }
+        if (proof / "doctor.json").exists():
+            results = json.loads((proof / "doctor.json").read_text())
+            status["listeners_closed"] = all(
+                sp.run(
+                    [
+                        "lsof",
+                        "-nP",
+                        "-a",
+                        "-p",
+                        str(pid),
+                        f"-iTCP:{number}",
+                        "-sTCP:LISTEN",
+                    ],
+                    check=False,
+                    stdout=sp.DEVNULL,
+                ).returncode
+                == 1
+                for pid, number in zip(results["pid"][1:], results["api_web_ports"], strict=True)
+            )
+        record(proof / "result.json", status)
+        print(status, flush=True)
+        check(
+            status["scratch_removed"] and status.get("listeners_closed", True),
+            "Cleanup incomplete",
+        )
+
+
+if __name__ == "__main__":
+    main()

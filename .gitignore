@@ -14,6 +14,8 @@ data/
 # Frontend
 frontend/node_modules/
 frontend/dist/
+frontend/public/downloads/
+frontend/src/generated/bundles.json
 frontend/openapi.json
 frontend/e2e-report/
 frontend/e2e-results/

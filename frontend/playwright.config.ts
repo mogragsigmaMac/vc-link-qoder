@@ -11,6 +11,7 @@ export default defineConfig({
   reporter: [["list"], ["html", { open: "never", outputFolder: "e2e-report" }]],
   use: {
     actionTimeout: 15_000,
+    launchOptions: { executablePath: process.env.VCL_VERIFY_CHROMIUM },
     ...devices["Desktop Chrome"],
     viewport: { width: 1440, height: 900 },
     baseURL: process.env.VCL_E2E_BASE_URL,

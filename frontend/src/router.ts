@@ -61,6 +61,18 @@ export const router = createRouter({
       component: () => import("./views/InboxView.vue"),
       meta: { signedIn: true, title: "收件箱" },
     },
+    {
+      path: "/integrations",
+      name: "integrations",
+      component: () => import("./views/IntegrationsView.vue"),
+      meta: { signedIn: true, title: "Agent 接入中心" },
+    },
+    {
+      path: "/me/keys",
+      name: "my-keys",
+      component: () => import("./views/MyKeysView.vue"),
+      meta: { signedIn: true, title: "我的 Key" },
+    },
     ...artifactRoutes,
     projectPage("builds", "Build 基线", () => import("./views/qa/BuildView.vue")),
     projectPage("test-runs", "测试运行", () => import("./views/qa/TestRunView.vue")),

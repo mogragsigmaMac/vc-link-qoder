@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 from sqlmodel import Session
 
-from vcl.db.models import WebSession
+from vcl.db.models import ApiKey, WebSession
 from vcl.db.session import session_scope
 from vcl.db.settings import get_settings
 from vcl.domain.clock import utcnow
@@ -27,10 +27,12 @@ SESSION_COOKIE = "vcl_session"
 class LoginResult:
     principal: Principal
     token: str
-    expires_at_iso: str
+    expires_at: datetime
 
 
-def login_with_api_key(session: Session, raw_key: str) -> LoginResult:
+def login_with_api_key(
+    session: Session, raw_key: str, *, remember_device: bool = False
+) -> LoginResult:
     try:
         principal = authenticate_api_key(
             session,
@@ -51,7 +53,13 @@ def login_with_api_key(session: Session, raw_key: str) -> LoginResult:
         raise
 
     token = secrets.token_urlsafe(32)
-    expires_at = utcnow() + timedelta(hours=get_settings().session_ttl_hours)
+    lifespan = (
+        timedelta(days=7) if remember_device else timedelta(hours=get_settings().session_ttl_hours)
+    )
+    expires_at = utcnow() + lifespan
+    api_key = session.get_one(ApiKey, principal.key_id)
+    if api_key.expires_at is not None:
+        expires_at = min(expires_at, api_key.expires_at.astimezone(UTC))
     session.add(
         WebSession(
             id_hash=hash_secret(token),
@@ -74,7 +82,7 @@ def login_with_api_key(session: Session, raw_key: str) -> LoginResult:
     return LoginResult(
         principal=principal,
         token=token,
-        expires_at_iso=expires_at.isoformat(),
+        expires_at=expires_at,
     )
 
 

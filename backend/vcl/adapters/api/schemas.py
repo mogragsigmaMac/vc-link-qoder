@@ -67,7 +67,8 @@ class ErrorResponse(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    api_key: str
+    api_key: str = Field(repr=False)
+    remember_device: bool = Field(default=False, strict=True)
 
 
 class LoginResponse(BaseModel):

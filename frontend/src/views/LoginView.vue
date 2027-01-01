@@ -1,15 +1,17 @@
 <script setup lang="ts">
-import { Alert, Button, InputPassword } from "ant-design-vue";
+import { Alert, Button, Checkbox, InputPassword } from "ant-design-vue";
 import { ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ApiError } from "../api/client";
 import FormField from "../components/FormField.vue";
 import { describeError } from "../lib/errors";
+import { trustedEntry } from "../lib/trust";
 import { session, signIn } from "../state/session";
 
 const route = useRoute();
 const router = useRouter();
 const apiKey = ref("");
+const remember = ref(false);
 const failure = ref<string | null>(null);
 const busy = ref(false);
 
@@ -39,7 +41,8 @@ async function submit(): Promise<void> {
   busy.value = true;
   failure.value = null;
   try {
-    await signIn(key);
+    await signIn(key, trustedEntry.value && remember.value);
+    apiKey.value = "";
     await router.replace(destination());
   } catch (error) {
     failure.value = explain(error);
@@ -71,10 +74,17 @@ async function submit(): Promise<void> {
         role="status"
         :message="session.notice"
       />
+      <Alert
+        v-if="!trustedEntry"
+        show-icon
+        type="warning"
+        message="当前地址未启用安全接入"
+        description="仅支持普通会话。请勿通过公网 HTTP 提交 Key，请向管理员获取受保护的入口。"
+      />
       <FormField
         v-slot="{ id }"
         label="API Key"
-        hint="使用超管签发给你的个人 Key。它也用于 MCP 与 CLI。"
+        :hint="trustedEntry ? '请输入管理员签发给你的个人 Key。' : '仅在受保护的连接中使用个人 Key。'"
         :error="failure"
       >
         <InputPassword
@@ -83,11 +93,17 @@ async function submit(): Promise<void> {
           class="mono"
           size="large"
           placeholder="vcl_"
-          autocomplete="current-password"
+          autocomplete="off"
           autofocus
           :status="failure !== null ? 'error' : undefined"
         />
       </FormField>
+      <Checkbox
+        v-if="trustedEntry"
+        v-model:checked="remember"
+      >
+        记住此设备 7 天
+      </Checkbox>
       <Button
         type="primary"
         size="large"
@@ -97,6 +113,13 @@ async function submit(): Promise<void> {
       >
         登录
       </Button>
+      <details>
+        <summary>忘记了 Key？</summary>
+        <p class="muted">
+          若其他设备仍登录，请前往“我的 Key”复制。否则请联系管理员核对身份后取回或补发。
+          如果怀疑泄露，请先联系管理员更换。
+        </p>
+      </details>
     </form>
   </main>
 </template>
@@ -123,6 +146,17 @@ form {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+}
+
+summary {
+  cursor: pointer;
+  color: var(--color-primary);
+  font-size: var(--font-sm);
+}
+
+details p {
+  margin-top: var(--space-2);
+  font-size: var(--font-sm);
 }
 
 h1 {

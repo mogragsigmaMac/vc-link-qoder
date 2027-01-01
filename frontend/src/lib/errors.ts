@@ -5,6 +5,8 @@ const MESSAGE: Partial<Record<ErrorCode, string>> = {
   UNAUTHENTICATED: "登录已失效，请重新登录。",
   KEY_REVOKED: "这把 Key 已被吊销。",
   KEY_EXPIRED: "这把 Key 已过期。",
+  KEY_NOT_RECOVERABLE: "没有可恢复的副本，请联系管理员补发。",
+  KEY_RECOVERY_UNAVAILABLE: "Key 暂时无法取回，请联系管理员检查服务配置。",
   USER_DISABLED: "该用户已停用。",
   FORBIDDEN: "当前角色没有执行此操作的权限。",
   CSRF_REJECTED: "请求来源校验未通过，请从 VC Link 页面重试。",

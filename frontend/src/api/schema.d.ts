@@ -313,6 +313,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capabilities */
+        get: operations["capabilities_api_v1_web_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Personal Keys */
+        get: operations["personal_keys_api_v1_web_keys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/keys/{key_id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reveal */
+        post: operations["reveal_api_v1_web_keys__key_id__reveal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -1168,7 +1219,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "BOOTSTRAP_REFUSED" | "INVALID_KEY" | "USER_DISABLED" | "KEY_REVOKED" | "KEY_EXPIRED" | "VALIDATION_ERROR" | "DATABASE_UNAVAILABLE" | "VERSION_CONFLICT" | "AMBIGUOUS_REF" | "LAST_ADMIN_KEY" | "LAST_ADMIN" | "PAYLOAD_TOO_LARGE" | "CSRF_REJECTED" | "INVALID_STATE" | "PROJECT_ARCHIVED" | "EVIDENCE_REQUIRED" | "TARGET_KIND_MISMATCH" | "GATE_NOT_SATISFIED";
+        ErrorCode: "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "BOOTSTRAP_REFUSED" | "INVALID_KEY" | "USER_DISABLED" | "KEY_REVOKED" | "KEY_EXPIRED" | "KEY_RECOVERY_UNAVAILABLE" | "KEY_NOT_RECOVERABLE" | "VALIDATION_ERROR" | "DATABASE_UNAVAILABLE" | "VERSION_CONFLICT" | "AMBIGUOUS_REF" | "LAST_ADMIN_KEY" | "LAST_ADMIN" | "PAYLOAD_TOO_LARGE" | "CSRF_REJECTED" | "INVALID_STATE" | "PROJECT_ARCHIVED" | "EVIDENCE_REQUIRED" | "TARGET_KIND_MISMATCH" | "GATE_NOT_SATISFIED";
         /** ErrorResponse */
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
@@ -1669,11 +1720,10 @@ export interface components {
             key_prefix: string;
             /** Label */
             label: string;
-            /**
-             * Api Key
-             * @description Plaintext key. Returned here once and never again.
-             */
+            /** Api Key */
             api_key: string;
+            /** Recoverable */
+            recoverable: boolean;
             /** Expires At */
             expires_at: string | null;
             /** Note */
@@ -1717,6 +1767,8 @@ export interface components {
             /** Last Used At */
             last_used_at: string | null;
             last_channel: components["schemas"]["KeyChannel"] | null;
+            /** Recoverable */
+            recoverable: boolean;
         };
         /** KeyRevokeOut */
         KeyRevokeOut: {
@@ -1768,6 +1820,11 @@ export interface components {
         LoginRequest: {
             /** Api Key */
             api_key: string;
+            /**
+             * Remember Device
+             * @default false
+             */
+            remember_device: boolean;
         };
         /** LoginResponse */
         LoginResponse: {
@@ -2074,6 +2131,11 @@ export interface components {
             kind: components["schemas"]["EntityKind"];
             /** Ui Spec Code */
             ui_spec_code?: string | null;
+        };
+        /** RevealedKeyOut */
+        RevealedKeyOut: {
+            /** Api Key */
+            api_key: string;
         };
         /** RevisionDiffOut */
         RevisionDiffOut: {
@@ -2631,6 +2693,13 @@ export interface components {
          * @enum {string}
          */
         VerifyResult: "pass" | "fail";
+        /** WebCapabilitiesOut */
+        WebCapabilitiesOut: {
+            /** Trusted */
+            trusted: boolean;
+            /** Recovery Enabled */
+            recovery_enabled: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -3309,6 +3378,95 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ImpactAckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    capabilities_api_v1_web_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCapabilitiesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    personal_keys_api_v1_web_keys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reveal_api_v1_web_keys__key_id__reveal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevealedKeyOut"];
                 };
             };
             /** @description Validation Error */

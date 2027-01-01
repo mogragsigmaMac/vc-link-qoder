@@ -9,8 +9,8 @@ from sqlmodel import Session, select
 from vcl.db.models import ApiKey, User
 from vcl.domain.enums import Channel, UserRole, UserStatus
 from vcl.domain.errors import DomainError, ErrorCode
-from vcl.domain.keys import issue_key
 from vcl.services.audit import record_audit
+from vcl.services.keys import create_key
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,19 +41,19 @@ def bootstrap_admin(session: Session, name: str) -> IssuedAdminKey:
     session.add(user)
     session.flush()
 
-    issued = _issue_unique_key(session, user=user, label="bootstrap", created_by=user.id)
+    row, plaintext = create_key(session, user=user, label="bootstrap", created_by=user.id)
     record_audit(
         session,
         channel=Channel.BOOTSTRAP,
         action="admin.bootstrap",
-        summary=f"bootstrapped admin {cleaned} with key prefix {issued.key_prefix}",
+        summary=f"bootstrapped admin {cleaned} with key prefix {row.prefix}",
         actor_user_id=user.id,
-        api_key_id=issued.key_id_uuid,
+        api_key_id=row.id,
         target_kind="user",
         target_id=str(user.id),
     )
     session.flush()
-    return issued.result
+    return _admin_key(user, row, plaintext)
 
 
 def reset_admin_key(session: Session, name: str) -> IssuedAdminKey:
@@ -77,19 +77,19 @@ def reset_admin_key(session: Session, name: str) -> IssuedAdminKey:
             f'admin "{cleaned}" is disabled',
         )
 
-    issued = _issue_unique_key(session, user=user, label="reset", created_by=user.id)
+    row, plaintext = create_key(session, user=user, label="reset", created_by=user.id)
     record_audit(
         session,
         channel=Channel.RESET,
         action="admin.reset_key",
-        summary=f"reset key for admin {cleaned} with prefix {issued.key_prefix}",
+        summary=f"reset key for admin {cleaned} with prefix {row.prefix}",
         actor_user_id=user.id,
-        api_key_id=issued.key_id_uuid,
+        api_key_id=row.id,
         target_kind="api_key",
-        target_id=str(issued.key_id_uuid),
+        target_id=str(row.id),
     )
     session.flush()
-    return issued.result
+    return _admin_key(user, row, plaintext)
 
 
 def _require_name(name: str) -> str:
@@ -103,45 +103,16 @@ def _require_name(name: str) -> str:
     return cleaned
 
 
-@dataclass(frozen=True, slots=True)
-class _Issued:
-    result: IssuedAdminKey
-    key_prefix: str
-    key_id_uuid: UUID
-
-
-def _issue_unique_key(
-    session: Session,
-    *,
-    user: User,
-    label: str,
-    created_by: UUID,
-) -> _Issued:
-    for _ in range(8):
-        issued = issue_key()
-        clash = session.exec(select(ApiKey).where(ApiKey.prefix == issued.prefix)).first()
-        if clash is not None:
-            continue
-        row = ApiKey(
-            user_id=user.id,
-            label=label,
-            prefix=issued.prefix,
-            secret_hash=issued.secret_hash,
-            created_by=created_by,
-        )
-        session.add(row)
-        session.flush()
-        result = IssuedAdminKey(
-            user_id=str(user.id),
-            user_name=user.name,
-            role=user.role,
-            key_id=str(row.id),
-            key_prefix=row.prefix,
-            plaintext=issued.plaintext,
-            label=label,
-        )
-        return _Issued(result=result, key_prefix=row.prefix, key_id_uuid=row.id)
-    raise DomainError(ErrorCode.CONFLICT, "could not allocate a unique API key prefix")
+def _admin_key(user: User, row: ApiKey, plaintext: str) -> IssuedAdminKey:
+    return IssuedAdminKey(
+        user_id=str(user.id),
+        user_name=user.name,
+        role=user.role,
+        key_id=str(row.id),
+        key_prefix=row.prefix,
+        plaintext=plaintext,
+        label=row.label,
+    )
 
 
 def count_users(session: Session) -> int:

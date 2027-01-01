@@ -12,6 +12,8 @@ _STATUS = {
     ErrorCode.INVALID_KEY: 401,
     ErrorCode.KEY_REVOKED: 401,
     ErrorCode.KEY_EXPIRED: 401,
+    ErrorCode.KEY_RECOVERY_UNAVAILABLE: 503,
+    ErrorCode.KEY_NOT_RECOVERABLE: 409,
     ErrorCode.USER_DISABLED: 403,
     ErrorCode.FORBIDDEN: 403,
     ErrorCode.CSRF_REJECTED: 403,

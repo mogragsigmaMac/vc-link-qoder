@@ -79,6 +79,7 @@ class ApiKey(SQLModel, table=True):
     label: str = Field(max_length=100)
     prefix: str = Field(index=True, unique=True, max_length=8)
     secret_hash: str = Field(max_length=64)
+    encrypted_key: bytes | None = Field(default=None, repr=False)
     expires_at: datetime | None = Field(
         default=None,
         sa_column=Column(DateTime(timezone=True), nullable=True),

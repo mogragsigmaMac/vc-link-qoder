@@ -77,22 +77,19 @@ export async function confirmAccount(): Promise<void> {
   }
 }
 
-export async function signIn(apiKey: string): Promise<void> {
-  await api.login(apiKey);
+export async function signIn(apiKey: string, rememberDevice = false): Promise<void> {
+  await api.login(apiKey, rememberDevice);
   state.principal = await api.whoami();
   state.notice = null;
   restored = true;
 }
 
 export async function signOut(): Promise<void> {
-  // The listener would report an already-dead session as an error; leaving is what was asked.
-  state.principal = null;
-  state.notice = null;
   try {
     await api.logout();
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 401) throw error;
-  } finally {
-    state.notice = null;
   }
+  state.principal = null;
+  state.notice = null;
 }

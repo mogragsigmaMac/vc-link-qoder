@@ -134,7 +134,8 @@ class IssuedKeyOut(_Out):
     key_id: str
     key_prefix: str
     label: str
-    api_key: str = Field(description="Plaintext key. Returned here once and never again.")
+    api_key: str = Field(repr=False)
+    recoverable: bool
     expires_at: str | None
     note: str
 
@@ -149,10 +150,20 @@ class KeyOut(_Out):
     revoked_at: str | None
     last_used_at: str | None
     last_channel: KeyChannel | None
+    recoverable: bool
 
 
 class KeyListOut(_Out):
     keys: list[KeyOut]
+
+
+class WebCapabilitiesOut(_Out):
+    trusted: bool
+    recovery_enabled: bool
+
+
+class RevealedKeyOut(_Out):
+    api_key: str = Field(repr=False)
 
 
 class KeyRevokeOut(_Out):

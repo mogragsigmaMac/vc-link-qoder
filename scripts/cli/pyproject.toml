@@ -1,0 +1,12 @@
+[project]
+name = "vcl-cli-bundle"
+version = "0.1.0"
+requires-python = "==3.14.*"
+dependencies = [
+    "httpx==0.29.0",
+    "typer==0.35.0",
+    "pyinstaller==6.22.3; sys_platform == 'darwin'",
+]
+
+[tool.uv]
+environments = ["sys_platform == 'darwin'", "sys_platform == 'win32'"]

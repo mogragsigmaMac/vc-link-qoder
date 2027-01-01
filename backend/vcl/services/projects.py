@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, select, update
 
-from vcl.db.models import Project, ProjectMember, User
+from vcl.db.models import Project, ProjectMember, User, WebSession
 from vcl.domain.clock import utcnow
 from vcl.domain.enums import Channel, ProjectStatus, UserRole, UserStatus
 from vcl.domain.errors import DomainError, ErrorCode
@@ -336,6 +336,11 @@ def disable_user(
         )
     user.status = UserStatus.DISABLED.value
     session.add(user)
+    session.exec(
+        update(WebSession)
+        .where(col(WebSession.user_id) == user.id, col(WebSession.revoked_at).is_(None))
+        .values(revoked_at=utcnow())
+    )
     record_audit(
         session,
         channel=Channel(principal.channel.value),

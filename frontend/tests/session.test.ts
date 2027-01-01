@@ -52,6 +52,16 @@ describe("session", () => {
     expect(onLeave).not.toHaveBeenCalled();
   });
 
+  it("keeps the active session when logout cannot reach the server", async () => {
+    const { session, restoreSession, signOut, onLeave } = await load((path) =>
+      path.endsWith("/whoami") ? Response.json(PRINCIPAL) : new Response(null, { status: 502 }),
+    );
+    expect(await restoreSession()).toBe(true);
+    await expect(signOut()).rejects.toMatchObject({ status: 502 });
+    expect(session.principal).toEqual(PRINCIPAL);
+    expect(onLeave).not.toHaveBeenCalled();
+  });
+
   it("asks again after a server fault instead of treating it as signed out", async () => {
     let up = false;
     const { session, restoreSession } = await load(() =>

@@ -452,7 +452,7 @@ def admin_key_issue(
     if not json_output:
         typer.echo(f"key_prefix: {payload.get('key_prefix')}")
         typer.echo(f"api_key: {payload.get('api_key')}")
-        typer.echo("note: this key is shown only once; save it now")
+        typer.echo(f"note: {payload['note']}")
 
 
 @admin_key_app.command("list")

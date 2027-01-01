@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {
   ApartmentOutlined,
+  ApiOutlined,
   BugOutlined,
   BuildOutlined,
   CheckSquareOutlined,
@@ -119,6 +120,22 @@ const leave = () =>
             :to="{ name: 'inbox' }"
           >
             <InboxOutlined aria-hidden="true" />收件箱
+          </RouterLink>
+        </li>
+        <li>
+          <RouterLink
+            class="item"
+            :to="{ name: 'integrations' }"
+          >
+            <ApiOutlined aria-hidden="true" />Agent 接入中心
+          </RouterLink>
+        </li>
+        <li>
+          <RouterLink
+            class="item"
+            :to="{ name: 'my-keys' }"
+          >
+            <KeyOutlined aria-hidden="true" />我的 Key
           </RouterLink>
         </li>
       </ul>

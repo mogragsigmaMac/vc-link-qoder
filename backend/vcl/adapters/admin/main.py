@@ -48,7 +48,7 @@ def _print_issued(result: IssuedAdminKey, *, json_output: bool, key_field: str) 
         "key_prefix": result.key_prefix,
         "label": result.label,
         key_field: result.plaintext,
-        "note": "this key is shown only once; save it now",
+        "note": "Save this key securely. This command does not retrieve existing keys.",
     }
     if json_output:
         typer.echo(json.dumps(payload, ensure_ascii=False, indent=2))
@@ -58,7 +58,7 @@ def _print_issued(result: IssuedAdminKey, *, json_output: bool, key_field: str) 
     typer.echo(f"key_id: {result.key_id}")
     typer.echo(f"key_prefix: {result.key_prefix}")
     typer.echo(f"{key_field}: {result.plaintext}")
-    typer.echo("note: this key is shown only once; save it now")
+    typer.echo(f"note: {payload['note']}")
 
 
 def _emit_error(

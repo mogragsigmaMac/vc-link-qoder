@@ -3,7 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     api_port: int = Field(default=8000, validation_alias="VCL_API_PORT")
     data_dir: Path = Field(default=Path("data"), validation_alias="VCL_DATA_DIR")
     session_ttl_hours: int = Field(default=12, validation_alias="VCL_SESSION_TTL_HOURS")
+    trusted_origins: str = Field(default="", validation_alias="VCL_TRUSTED_ORIGINS")
+    key_encryption_key: SecretStr | None = Field(
+        default=None, validation_alias="VCL_KEY_ENCRYPTION_KEY", repr=False
+    )
+    previous_keys: SecretStr | None = Field(
+        default=None, validation_alias="VCL_KEY_ENCRYPTION_PREVIOUS_KEYS", repr=False
+    )
 
 
 @lru_cache(maxsize=1)

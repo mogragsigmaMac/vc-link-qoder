@@ -14,9 +14,11 @@ import StatusTag from "../../components/StatusTag.vue";
 import WorkPage from "../../components/WorkPage.vue";
 import { useAction } from "../../composables/useAction";
 import { useLoader } from "../../composables/useLoader";
+import { useKeyAccess } from "../../composables/useKeyAccess";
 import { describeError } from "../../lib/errors";
-import { formatTime, fromNow, isPast } from "../../lib/format";
-import { CHANNEL, ROLE, type Tone } from "../../lib/labels";
+import { formatTime, fromNow } from "../../lib/format";
+import { KEY_STATE as STATE, keyState as stateOf, unavailableReason, type KeyState as State } from "../../lib/keyState";
+import { CHANNEL, ROLE } from "../../lib/labels";
 import { toast } from "../../lib/toast";
 import { session } from "../../state/session";
 import IssueKeyModal from "./IssueKeyModal.vue";
@@ -26,16 +28,10 @@ const { busy, run } = useAction();
 const keys = useLoader(listKeys);
 const users = useLoader(listUsers);
 
-type State = "valid" | "expired" | "revoked";
-const STATE: Record<State, { label: string; tone: Tone }> = {
-  valid: { label: "有效", tone: "success" },
-  expired: { label: "已过期", tone: "neutral" },
-  revoked: { label: "已吊销", tone: "neutral" },
-};
-const stateOf = (key: ApiKey): State => {
-  if (key.revoked_at !== null) return "revoked";
-  return key.expires_at !== null && isPast(key.expires_at) ? "expired" : "valid";
-};
+const { pending, visible, request, clear } = useKeyAccess();
+const refusalReason = (key: ApiKey) =>
+  users.data.value?.some((user) => user.name === key.user && user.status === "disabled")
+    ? "账号已停用" : unavailableReason(key);
 
 const state = ref<State | "all">("all");
 const keyword = ref("");
@@ -79,7 +75,7 @@ const columns: Column<ApiKey>[] = [
   { key: "last_channel", title: "最近入口", width: 92 },
   { key: "expires_at", title: "有效期", width: 150 },
   { key: "state", title: "状态", width: 88 },
-  { key: "actions", title: "操作", width: 80 },
+  { key: "actions", title: "操作", width: 202 },
 ];
 
 const issuing = ref(false);
@@ -184,6 +180,30 @@ const revoke = (key: ApiKey) =>
         <StatusTag v-bind="STATE[stateOf(row)]" />
       </template>
       <template #cell-actions="{ row }">
+        <span
+          v-if="refusalReason(row)"
+          class="reason muted"
+        >{{ refusalReason(row) }}</span>
+        <template v-else>
+          <button
+            type="button"
+            class="plain-button operation"
+            :aria-label="`查看 ${row.user} 的 Key ${row.prefix}`"
+            :disabled="pending !== null"
+            @click="request(row, 'view')"
+          >
+            查看 Key
+          </button>
+          <button
+            type="button"
+            class="plain-button operation"
+            :aria-label="`复制 ${row.user} 的 Key ${row.prefix}`"
+            :disabled="pending !== null"
+            @click="request(row, 'copy')"
+          >
+            复制 Key
+          </button>
+        </template>
         <button
           v-if="row.revoked_at === null"
           type="button"
@@ -207,6 +227,21 @@ const revoke = (key: ApiKey) =>
         成员与角色
       </RouterLink>。
     </p>
+    <Modal
+      v-if="visible"
+      open
+      :title="`${visible.user} 的 Key · ${visible.prefix}`"
+      :footer="null"
+      @cancel="clear"
+    >
+      <p class="muted">
+        请核对接收人身份，仅通过安全渠道单独交付。切换页面或 30 秒后自动隐藏。
+      </p>
+      <code class="mono secret">{{ visible.value }}</code>
+      <Button @click="clear">
+        隐藏并关闭
+      </Button>
+    </Modal>
     <IssueKeyModal
       v-if="issuing"
       :users="users.data.value ?? []"
@@ -249,6 +284,21 @@ const revoke = (key: ApiKey) =>
 </template>
 
 <style scoped>
+.secret {
+  display: block;
+  overflow-wrap: anywhere;
+  user-select: all;
+  margin: var(--space-4) 0;
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--color-canvas);
+}
+
+.reason,
+.operation {
+  margin-right: var(--space-3);
+}
+
 .label {
   font-size: var(--font-xs);
 }
