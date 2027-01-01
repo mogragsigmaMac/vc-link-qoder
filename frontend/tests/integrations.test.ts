@@ -102,16 +102,32 @@ describe("Agent onboarding", () => {
     page.unmount();
   });
 
-  it("blocks configuration and downloads on untrusted entries", async () => {
+  it("keeps all four tabs readable without enabling configuration or downloads on untrusted entries", async () => {
     trusted.value = false;
     const { page, button } = openPage();
     expect(button("下载当前指引").attributes("disabled")).toBeDefined();
-    for (const tab of ["下载安装配置指引", "MCP", "CLI", "Skill"]) {
+    for (const [tab, content] of [
+      ["下载安装配置指引", "MCP 服务器"],
+      ["MCP", "Streamable HTTP"],
+      ["CLI", "vcl inbox --json"],
+      ["Skill", "vc-link-dev"],
+    ]) {
       await button(tab).trigger("click");
+      expect(page.get('[role="tabpanel"]').text()).toContain(content);
       expect(page.text()).toContain(untrusted);
       expect(page.text()).not.toMatch(/VCL_API_KEY|复制给|\/mcp/);
+      expect(page.text()).not.toContain(window.location.origin);
+      expect(page.findAll("button").some(item => item.text().startsWith("复制"))).toBe(false);
       expect(page.find("a").exists()).toBe(false);
     }
+    await page.get("select").setValue("qa");
+    expect(page.text()).toContain("vc-link-qa");
+    await button("MCP").trigger("click");
+    await button("Qoder").trigger("click");
+    expect(page.text()).toContain("添加自定义 MCP");
+    await button("DeepSeek Harness").trigger("click");
+    expect(page.text()).toContain("Settings");
+    expect(copyText).not.toHaveBeenCalled();
     page.unmount();
   });
 });

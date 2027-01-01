@@ -4,6 +4,7 @@ import { Button } from "ant-design-vue";
 import { ref } from "vue";
 import { copyText } from "../../lib/clipboard";
 import { toast } from "../../lib/toast";
+import { trustedEntry } from "../../lib/trust";
 
 const props = defineProps<{ text: string; label: string; code?: boolean }>();
 const emit = defineEmits<{ copied: [] }>();
@@ -31,8 +32,12 @@ async function copy(): Promise<void> {
     >
       {{ text }}
     </div>
-    <div class="buttons">
+    <div
+      v-if="trustedEntry || $slots.default"
+      class="buttons"
+    >
       <Button
+        v-if="trustedEntry"
         :type="code ? 'default' : 'primary'"
         @click="copy"
       >

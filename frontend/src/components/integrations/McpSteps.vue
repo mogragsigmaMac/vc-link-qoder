@@ -9,8 +9,8 @@ const props = defineProps<{ guide: Guide; manual: boolean }>();
 defineEmits<{ skills: [] }>();
 const full = defineModel<boolean>("full", { required: true });
 const steps = computed(() => [
-  { id: "setup", title: `让 ${props.guide.client.name} 帮我配置` },
-  { id: "auth", title: "在本机授权或手动配置" },
+  { id: "setup", title: props.guide.setup ? `让 ${props.guide.client.name} 帮我配置` : `在 ${props.guide.client.name} 中找到 MCP 设置` },
+  { id: "auth", title: props.guide.url ? "在本机授权或手动配置" : "了解连接参数与授权方式" },
   { id: "verify", title: `回到 ${props.guide.client.name}，验证身份和待办` },
 ] as const);
 type Step = (typeof steps.value)[number]["id"];
@@ -64,7 +64,19 @@ async function show(id: Step) {
           :id="'content-' + id"
           class="content"
         >
-          <template v-if="id === 'setup'">
+          <template v-if="id === 'setup' && !guide.setup">
+            <p>打开 <strong>{{ guide.client.entry }}</strong>。使用 MCP 可直接查询项目和待办，不需要安装 VC Link 服务端。</p>
+            <div v-if="!full">
+              <button
+                type="button"
+                class="plain-button"
+                @click="show('auth')"
+              >
+                查看连接参数 <ArrowRightOutlined aria-hidden="true" />
+              </button>
+            </div>
+          </template>
+          <template v-else-if="id === 'setup'">
             <div class="line">
               <span>发送下方说明，确认改动后再授权。</span>
               <a
@@ -92,7 +104,9 @@ async function show(id: Step) {
             </GuideText>
           </template>
           <template v-else-if="id === 'auth'">
-            <p>打开 <strong>{{ guide.client.entry }}</strong>。已有同名连接时先核对地址，避免重复添加或覆盖。</p>
+            <p v-if="manual || guide.url">
+              打开 <strong>{{ guide.client.entry }}</strong>。已有同名连接时先核对地址，避免重复添加或覆盖。
+            </p>
             <p>服务名 <code>vc-link</code>，传输方式 Streamable HTTP，认证方式 Bearer。</p>
             <GuideText
               v-if="guide.url"
@@ -100,14 +114,14 @@ async function show(id: Step) {
               :text="guide.url"
               label="复制 MCP 地址"
             />
-            <p>{{ guide.client.authorization }}</p>
+            <p>{{ guide.url ? guide.client.authorization : guide.client.authPreview }}</p>
             <details
+              v-if="guide.snippet"
               :key="guide.agent"
               :open="manual"
             >
               <summary>{{ guide.client.snippetLabel }}</summary>
               <GuideText
-                v-if="guide.snippet"
                 code
                 :text="guide.snippet"
                 label="复制配置"
@@ -118,7 +132,10 @@ async function show(id: Step) {
                 rel="noopener noreferrer"
               >官方配置说明 ↗</a>
             </details>
-            <p class="note">
+            <p
+              v-if="guide.url"
+              class="note"
+            >
               {{ safety }}
               <RouterLink to="/me/keys">
                 我的 Key
@@ -130,7 +147,7 @@ async function show(id: Step) {
                 class="plain-button"
                 @click="show('verify')"
               >
-                下一步，验证接入 <ArrowRightOutlined aria-hidden="true" />
+                {{ guide.url ? "下一步，验证接入" : "查看验证示例" }} <ArrowRightOutlined aria-hidden="true" />
               </button>
             </div>
           </template>
@@ -144,7 +161,7 @@ async function show(id: Step) {
                 class="plain-button"
                 @click="$emit('skills')"
               >
-                按需安装 Skill <ArrowRightOutlined aria-hidden="true" />
+                {{ guide.url ? "按需安装 Skill" : "预览 Skill" }} <ArrowRightOutlined aria-hidden="true" />
               </button>
             </GuideText>
             <p><strong>预期结果</strong> {{ result }}</p>

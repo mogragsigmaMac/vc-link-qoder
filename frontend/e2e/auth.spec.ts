@@ -6,9 +6,11 @@ test("a key opens the inbox, and an invalid key is refused", async ({ newPage, t
   await page.goto(`/p/${team.project}/prds`);
   await expect(page).toHaveURL(/\/login\?next=/);
   await expect(page.getByRole("status")).toHaveCount(0);
+  const keyError = page.getByRole("alert").filter({ hasText: "Key 无效" });
+  await expect(keyError).toHaveCount(0);
 
   await signIn(page, `${ADMIN_KEY.slice(0, -4)}zzzz`);
-  await expect(page.getByRole("alert")).toHaveText("Key 无效，请检查是否完整复制。");
+  await expect(keyError).toHaveText("Key 无效，请检查是否完整复制。");
   await expect(page).toHaveURL(/\/login/);
 
   await page.goto("/login");

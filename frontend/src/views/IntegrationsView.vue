@@ -19,6 +19,7 @@ import { trustedEntry } from "../lib/trust";
 import { session } from "../state/session";
 
 const icons = { codex: CodeOutlined, qoder: RobotOutlined, dsh: ApiOutlined };
+const previewLabel = window.location.protocol === "http:" ? "当前为 HTTP 预览模式" : "当前入口仅供预览";
 const platforms: Platform[] = ["macOS", "Windows"];
 const tab = ref(0);
 const agent = ref<Agent>("codex");
@@ -109,7 +110,7 @@ async function switchTab(index: number) {
           v-if="!trustedEntry"
           type="warning"
           show-icon
-          :message="untrusted"
+          :message="previewLabel + '。' + untrusted"
         />
         <section class="card">
           <div class="line">
@@ -177,17 +178,8 @@ async function switchTab(index: number) {
           </div>
         </section>
 
-        <section
-          v-if="!trustedEntry"
-          class="card stack"
-        >
-          <h2>{{ guide.client.name }} 接入准备</h2>
-          <p>受保护的入口会提供完整配置和下载。无需再部署服务端。可通过 MCP 直接接入，或使用 vcl 命令行。Skill 用于增加岗位工作流程。</p>
-          <p>请先向管理员确认访问地址，然后在新的入口中继续。</p>
-        </section>
-
         <McpSteps
-          v-else-if="tab < 2"
+          v-if="tab < 2"
           :key="agent + tab"
           v-model:full="full"
           class="card"
@@ -254,7 +246,13 @@ async function switchTab(index: number) {
             :text="guide.base"
             label="复制地址设置命令"
           />
-          <p>{{ guide.credential }}</p>
+          <p v-if="guide.base">
+            {{ guide.credential }}
+          </p>
+          <p v-else>
+            VCL_BASE_URL 是 VC Link 的服务根地址，不是 MCP 端点。可信入口会提供适用于
+            {{ platform }} 的地址设置命令。请勿把当前页面地址用作带凭据的连接地址。
+          </p>
           <h3>3 先在终端查询，再交给 Agent 验证</h3>
           <GuideText
             code
@@ -300,7 +298,7 @@ async function switchTab(index: number) {
             </select>
           </div>
           <p>先通过 MCP 或 CLI 接入。基础包用于确认身份、查询待办和追踪关联。岗位包依赖基础包，不改变账号权限。每个 ZIP 包含同名文件夹和 SKILL.md。</p>
-          <h3>1 预览并下载，已安装的包可跳过</h3>
+          <h3>{{ trustedEntry ? "1 预览并下载，已安装的包可跳过" : "1 预览技能内容，可在上方切换岗位" }}</h3>
           <template
             v-for="{ name, file } in selectedSkills"
             :key="name"

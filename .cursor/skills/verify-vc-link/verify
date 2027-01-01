@@ -276,7 +276,7 @@ def launch(tmp, proof, stack, mode):
         return
     web = port()
     url = f"http://127.0.0.1:{web}"
-    env["VCL_TRUSTED_ORIGINS"] = url
+    env["VCL_TRUSTED_ORIGINS"] = "" if mode == "e2e" else url
     if mode != "e2e":
         env["VCL_KEY_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
     sp.run([BIN / "alembic", "upgrade", "head"], cwd=BACK, env=env, check=True, stderr=log)

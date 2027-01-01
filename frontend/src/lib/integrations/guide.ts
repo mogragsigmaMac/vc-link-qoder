@@ -10,6 +10,7 @@ interface Client {
   site: string;
   docs: string;
   entry: string;
+  authPreview: string;
   authorization: string;
   snippetLabel: string;
   snippet: (url: string) => string;
@@ -22,6 +23,7 @@ export const clients = {
     site: "https://developers.openai.com/codex/quickstart/",
     docs: "https://developers.openai.com/codex/mcp/",
     entry: "设置 → MCP 服务器 → 添加服务器",
+    authPreview: "Codex 从本机环境变量读取 Bearer 令牌。可信入口会提供服务地址和可复制的 Codex CLI 配置命令。",
     authorization: "将 Bearer 令牌的环境变量名填为 VCL_API_KEY。在本机为 Codex 的启动环境配置该变量，保存后重启。如果已安装 Codex CLI，也可以用下方命令代替手动添加。",
     snippetLabel: "Codex CLI 命令",
     snippet: (url) => `codex mcp add vc-link --url ${url} --bearer-token-env-var VCL_API_KEY`,
@@ -32,6 +34,7 @@ export const clients = {
     site: "https://qoder.com/download",
     docs: "https://docs.qoder.com/zh/qoder/connectors",
     entry: "桌面端 → 扩展 → 连接器 → 添加自定义 MCP",
+    authPreview: "Qoder 桌面端支持表单和 JSON 导入。可信入口提供不含密钥的 JSON 模板，授权信息由本机连接器管理。",
     authorization: "用 JSON 导入下方服务，或用表单填写。模板不含授权头，在本机的连接器设置中添加 Authorization 请求头，值为 Bearer、一个空格和个人 Key。保存并启用，重新打开对话。",
     snippetLabel: "Qoder JSON",
     snippet: (url) => JSON.stringify({ mcpServers: { "vc-link": { type: "http", url } } }, null, 2),
@@ -42,6 +45,7 @@ export const clients = {
     site: "https://www.deepseek.com/download/",
     docs: "https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/mcp/mcp-client/README.md",
     entry: "桌面端 Settings → MCP 服务器管理",
+    authPreview: "桌面端在 Settings 中管理连接。使用自定义 profile 时，可信入口会提供 cordis.patch.yml 插入片段，无需替换原配置。",
     authorization: "桌面端在本机设置 Bearer 授权并重新加载。仅使用自定义 profile 时，确认已安装 dsh-mcp-client 并在启动环境设置 VCL_API_KEY，把下方列表项加入该 profile 的 cordis.patch.yml，保留其他条目。移除时只删对应的插入项。",
     snippetLabel: "Harness 自定义 profile · cordis.patch.yml",
     snippet: (url) => [
@@ -68,10 +72,10 @@ export const skills = {
   qa: { name: "vc-link-qa", title: "测试", task: "检查我指定的测试基线和证据缺口，先不要提交反馈。" },
 } satisfies Record<Role, {name: string; title: string; task: string}>;
 
-export const untrusted = "请从管理员提供的可信 HTTPS 地址或受保护的本地隧道重新打开此页。当前入口仅供预览，请勿输入 Key、安装软件或发送带凭据的请求。";
+export const untrusted = "所有指引和示例均可查看。下载文件或复制配置需使用可信 HTTPS 地址或受保护的本地隧道。请勿在此输入 Key。";
 export const safety = "请在本机填写个人 API Key，不要发到对话、脚本或代码仓库中。建议单独使用一把 Agent Key。";
 export const result = "两次查询均成功，姓名、角色和待办与工作台一致，就算接通。暂无待办也正常。";
-export const mcpError = "看不到工具时，确认启用了正确的服务和配置，检查 /mcp 地址及隧道，再重载客户端。认证失败请核实启动环境和 Key 状态。身份不符时先停用连接，检查账号及项目权限。";
+export const mcpError = "看不到工具时，确认启用了正确的服务和配置，检查 MCP 端点和隧道，再重载客户端。认证失败请核实启动环境和 Key 状态。身份不符时先停用连接，检查账号及项目权限。";
 export const mcpRemove = "在添加服务的同一位置只删除 vc-link，保留其他连接，再重载客户端。";
 export const mcpPermissions = "Agent 会获得你账号范围内的工具权限。首次验证只允许查询身份和待办。";
 export const cliCommands = "vcl auth whoami --json\nvcl inbox --json";
