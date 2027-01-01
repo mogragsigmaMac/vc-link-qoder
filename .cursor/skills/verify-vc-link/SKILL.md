@@ -84,7 +84,8 @@ make VCL_ISOLATED=1 e2e
 ```
 
 The first runs the backend and frontend check targets against a private database. It does not run doctor or seed a browser.
-The second runs the existing Playwright suite in compatibility mode (hash-only issuance). For the other journeys
+The second boots a hash-only admin, then enables personal files on the isolated Web origin only.
+It verifies downloads after reload with disposable credentials. For the other journeys
 the launcher gives the API and bootstrap a disposable encryption key and allows only its own loopback origin.
 Run `account` separately for the encrypted path. Keep deployment secrets out of checkout .env files.
 

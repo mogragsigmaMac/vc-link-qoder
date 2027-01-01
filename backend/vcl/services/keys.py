@@ -5,9 +5,10 @@ from __future__ import annotations
 from datetime import timedelta
 from uuid import UUID
 
-from sqlmodel import Session, col, select
+from sqlmodel import Session, col, delete, select
 
-from vcl.db.models import ApiKey, User, WebSession
+from vcl.db.models import ApiKey, PersonalKeyFile, User, WebSession
+from vcl.db.settings import get_settings
 from vcl.domain.clock import utcnow
 from vcl.domain.enums import Channel, UserRole, UserStatus
 from vcl.domain.errors import DomainError, ErrorCode
@@ -15,7 +16,7 @@ from vcl.domain.keys import issue_key
 from vcl.domain.principal import Principal
 from vcl.domain.rbac import Operation, require_operation
 from vcl.services.audit import record_audit
-from vcl.services.key_recovery import encrypt_key
+from vcl.services.key_recovery import encrypt_key, store_personal_file
 
 
 def issue_user_key(
@@ -62,9 +63,10 @@ def issue_user_key(
         "label": row.label,
         "api_key": plaintext,
         "recoverable": row.encrypted_key is not None,
+        "personal_file": bool(get_settings().plaintext_key_file_origin),
         "expires_at": row.expires_at.isoformat() if row.expires_at else None,
         "note": "Save this key securely."
-        if row.encrypted_key is not None
+        if row.encrypted_key is not None or get_settings().plaintext_key_file_origin
         else "This key has no recoverable copy. Save it securely now.",
     }
 
@@ -79,8 +81,20 @@ def list_keys(
     return _key_metadata(session, user_name=user_name)
 
 
-def my_keys(session: Session, principal: Principal) -> list[dict[str, str | bool | None]]:
-    return _key_metadata(session, owner=principal.user.id)
+def my_keys(
+    session: Session, principal: Principal, *, include_files: bool = False
+) -> list[dict[str, str | bool | None]]:
+    rows = _key_metadata(session, owner=principal.user.id)
+    if include_files:
+        ids = session.exec(
+            select(PersonalKeyFile.key_id)
+            .join(ApiKey, col(ApiKey.id) == col(PersonalKeyFile.key_id))
+            .where(ApiKey.user_id == principal.user.id)
+        )
+        available = {str(key_id) for key_id in ids}
+        for row in rows:
+            row["personal_file"] = row["key_id"] in available
+    return rows
 
 
 def _key_metadata(
@@ -148,6 +162,7 @@ def revoke_key(
     now = utcnow()
     api_key.revoked_at = now
     session.add(api_key)
+    session.exec(delete(PersonalKeyFile).where(col(PersonalKeyFile.key_id) == api_key.id))
     for row in sessions:
         row.revoked_at = now
         session.add(row)
@@ -208,8 +223,10 @@ def create_key(
             created_by=created_by,
             expires_at=expires_at,
         )
-        row.encrypted_key = encrypt_key(session, row, issued.plaintext)
+        if not get_settings().plaintext_key_file_origin:
+            row.encrypted_key = encrypt_key(session, row, issued.plaintext)
         session.add(row)
         session.flush()
+        store_personal_file(session, row, issued.plaintext)
         return row, issued.plaintext
     raise DomainError(ErrorCode.CONFLICT, "could not allocate a unique API key prefix")

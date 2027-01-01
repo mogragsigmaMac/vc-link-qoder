@@ -19,6 +19,7 @@ from vcl.domain.keys import hash_secret
 from vcl.domain.principal import Principal
 from vcl.services.audit import record_audit
 from vcl.services.auth import authenticate_api_key, authenticate_web_session
+from vcl.services.key_recovery import store_personal_file
 
 SESSION_COOKIE = "vcl_session"
 
@@ -58,6 +59,7 @@ def login_with_api_key(
     )
     expires_at = utcnow() + lifespan
     api_key = session.get_one(ApiKey, principal.key_id)
+    store_personal_file(session, api_key, raw_key)
     if api_key.expires_at is not None:
         expires_at = min(expires_at, api_key.expires_at.astimezone(UTC))
     session.add(

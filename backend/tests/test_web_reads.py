@@ -19,6 +19,12 @@ def test_every_json_route_declares_its_response_fields() -> None:
     untyped = []
     for path, operations in app.openapi()["paths"].items():
         for method, operation in operations.items():
+            if path == "/api/v1/web/keys/{key_id}/download":
+                assert method == "post"
+                assert operation["responses"]["200"]["content"] == {
+                    "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+                }
+                continue
             if path in FILE_ROUTES:
                 continue
             schema = operation["responses"]["200"]["content"]["application/json"]["schema"]

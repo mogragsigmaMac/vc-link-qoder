@@ -30,7 +30,7 @@ test("an admin runs a project's access, and a revoked key ends its session", asy
   await issuing.getByLabel("用途").fill("办公电脑");
   await issuing.getByRole("button", { name: "签发" }).click();
   const issued = admin.getByRole("dialog", { name: `${member} 的新 Key` });
-  await expect(issued.getByText("这把 Key 只显示这一次")).toBeVisible();
+  await expect(issued.getByText(/成员登录后可在“我的 Key”下载自己的文件/)).toBeVisible();
   const apiKey = await issued.getByLabel("新 Key").innerText();
   expect(apiKey).toMatch(/^vcl_[A-Za-z0-9]{8}_[A-Za-z0-9_-]{43}$/);
   await admin.context().grantPermissions(["clipboard-read", "clipboard-write"]);

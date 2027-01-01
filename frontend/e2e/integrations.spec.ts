@@ -44,6 +44,6 @@ test("public onboarding copies client prompts without including the page origin 
   await expect(panel.getByText(/仅供 Harness 使用/)).toBeVisible();
 
   await openModule(page, "我的 Key");
-  await expect(page.getByRole("button", { name: /下载.*\.key|复制我的 Key/ })).toHaveCount(0);
-  await expect(page.getByText("无可恢复副本").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: /下载.*\.key/ }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "复制我的 Key" })).toHaveCount(0);
 });

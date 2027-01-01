@@ -23,3 +23,11 @@ export function unavailableReason(key: ApiKey): string | null {
   if (!recoveryEnabled.value) return "暂不可取";
   return null;
 }
+
+export function downloadUnavailable(key: ApiKey): string | null {
+  const state = keyState(key);
+  if (state !== "valid") return KEY_STATE[state].label;
+  if (key.personal_file) return null;
+  if (key.personal_file === false && !key.recoverable) return "用这把 Key 重新登录一次即可下载";
+  return unavailableReason(key);
+}

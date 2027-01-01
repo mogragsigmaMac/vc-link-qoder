@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CopyOutlined, DownloadOutlined, KeyOutlined } from "@ant-design/icons-vue";
-import { Alert, Button, Popconfirm, Skeleton } from "ant-design-vue";
+import { Button, Popconfirm, Skeleton } from "ant-design-vue";
 import { computed } from "vue";
 import { RouterLink } from "vue-router";
 import { myKeys } from "../api/session";
@@ -12,8 +12,7 @@ import WorkPage from "../components/WorkPage.vue";
 import { useKeyAccess } from "../composables/useKeyAccess";
 import { useLoader } from "../composables/useLoader";
 import { formatTime } from "../lib/format";
-import { KEY_STATE, keyState, unavailableReason } from "../lib/keyState";
-import { recoveryEnabled, trustedEntry } from "../lib/trust";
+import { downloadUnavailable, KEY_STATE, keyState, unavailableReason } from "../lib/keyState";
 import { session } from "../state/session";
 
 const { data, error, reload } = useLoader(myKeys);
@@ -40,12 +39,6 @@ const keys = computed(() => [...(data.value ?? [])].sort(
       class="personal"
       aria-label="个人 Key 列表"
     >
-      <Alert
-        v-if="!recoveryEnabled"
-        show-icon
-        type="info"
-        :message="trustedEntry ? '取回服务暂不可用，可使用已保存的个人文件。' : '此处只显示前缀。已有个人文件可直接使用，下载或复制请使用管理员提供的可信入口。'"
-      />
       <ErrorNotice
         v-if="error"
         :error="error"
@@ -80,15 +73,15 @@ const keys = computed(() => [...(data.value ?? [])].sort(
           </p>
         </div>
         <span
-          v-if="unavailableReason(key)"
+          v-if="downloadUnavailable(key)"
           class="muted"
-        >{{ unavailableReason(key) }}</span>
+        >{{ downloadUnavailable(key) }}</span>
         <div
           v-else
           class="actions"
         >
           <Button
-            :type="key.key_id === currentId ? 'primary' : 'default'"
+            v-if="!unavailableReason(key)"
             :aria-label="key.key_id === currentId ? '复制我的 Key' : '复制 Key ' + key.prefix"
             :loading="pending === key.key_id"
             :disabled="pending !== null"
@@ -108,7 +101,9 @@ const keys = computed(() => [...(data.value ?? [])].sort(
             @confirm="request(key, 'download')"
           >
             <Button
+              :type="key.key_id === currentId ? 'primary' : 'default'"
               :aria-label="'下载 .key 文件 ' + key.prefix"
+              :loading="pending === key.key_id"
               :disabled="pending !== null"
             >
               <template #icon>
@@ -120,7 +115,7 @@ const keys = computed(() => [...(data.value ?? [])].sort(
         </div>
       </article>
       <p class="muted">
-        文件为明文，请设为仅本人可读（macOS / Linux 权限 600）。旧 Key 无副本且本机文件已丢失时，请联系管理员补发。
+        文件为明文，请设为仅本人可读（macOS / Linux 权限 600）。旧 Key 如果已遗失且没有副本，请联系管理员补发。
       </p>
     </section>
   </WorkPage>

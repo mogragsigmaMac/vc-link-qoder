@@ -347,6 +347,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/keys/{key_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download */
+        post: operations["download_api_v1_web_keys__key_id__download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/keys/{key_id}/reveal": {
         parameters: {
             query?: never;
@@ -1724,6 +1741,8 @@ export interface components {
             api_key: string;
             /** Recoverable */
             recoverable: boolean;
+            /** Personal File */
+            personal_file: boolean;
             /** Expires At */
             expires_at: string | null;
             /** Note */
@@ -1769,6 +1788,8 @@ export interface components {
             last_channel: components["schemas"]["KeyChannel"] | null;
             /** Recoverable */
             recoverable: boolean;
+            /** Personal File */
+            personal_file?: boolean | null;
         };
         /** KeyRevokeOut */
         KeyRevokeOut: {
@@ -3436,6 +3457,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KeyListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    download_api_v1_web_keys__key_id__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             /** @description Validation Error */

@@ -48,6 +48,7 @@ VCL_E2E_ADMIN_KEY="$(.venv/bin/vcl-admin bootstrap --name "超管小安" |
   grep -oE 'vcl_[A-Za-z0-9]{8}_[A-Za-z0-9_-]+' | head -1)"
 export VCL_E2E_ADMIN_KEY
 export VCL_E2E_BASE_URL="http://127.0.0.1:${VCL_WEB_PORT}"
+export VCL_PLAINTEXT_KEY_FILE_ORIGIN="$VCL_E2E_BASE_URL"
 
 trap '"${ROOT}/deploy/stop.sh" >/dev/null' EXIT
 "${ROOT}/deploy/start.sh"

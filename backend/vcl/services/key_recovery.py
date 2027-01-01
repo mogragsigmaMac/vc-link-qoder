@@ -3,13 +3,15 @@
 import base64
 import logging
 import secrets
+from typing import Literal
 from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, col, select
 
-from vcl.db.models import ApiKey, User, WebSession
+from vcl.db.models import ApiKey, PersonalKeyFile, User, WebSession
 from vcl.db.settings import get_settings
 from vcl.domain.clock import utcnow
 from vcl.domain.enums import Channel, KeyChannel, UserRole, UserStatus
@@ -74,11 +76,28 @@ def encrypt_key(session: Session, row: ApiKey, plaintext: str) -> bytes | None:
     return nonce + ciphers[0].encrypt(nonce, plaintext.encode("ascii"), _binding(row))
 
 
-def reveal_key(session: Session, principal: Principal, key_id: UUID) -> str:
+def store_personal_file(session: Session, row: ApiKey, value: str) -> None:
+    """Only the issuer or a successful Web login supplies the original value."""
+    if not get_settings().plaintext_key_file_origin or row.encrypted_key is not None:
+        return
+    if not hashes_match(row.secret_hash, hash_secret(value)):
+        raise _unavailable()
+    session.execute(
+        insert(PersonalKeyFile)
+        .values(key_id=row.id, value=value)
+        .on_conflict_do_nothing(index_elements=["key_id"])
+    )
+
+
+def _active_key(
+    session: Session, principal: Principal, key_id: UUID, *, allow_admin: bool
+) -> ApiKey:
     if principal.channel != KeyChannel.WEB or not principal.session_id_hash:
         raise DomainError(ErrorCode.UNAUTHENTICATED, "A Web session is required")
     row = session.get(ApiKey, key_id)
-    if row is None or (principal.role != UserRole.ADMIN and row.user_id != principal.user.id):
+    if row is None or not (
+        row.user_id == principal.user.id or (allow_admin and principal.role == UserRole.ADMIN)
+    ):
         raise DomainError(ErrorCode.FORBIDDEN, "Cannot retrieve this key")
     user = session.get(User, row.user_id)
     if (
@@ -88,6 +107,32 @@ def reveal_key(session: Session, principal: Principal, key_id: UUID) -> str:
         or (row.expires_at is not None and row.expires_at <= utcnow())
     ):
         raise DomainError(ErrorCode.INVALID_STATE, "The selected key or its owner is inactive")
+    return row
+
+
+def personal_download(
+    session: Session, principal: Principal, key_id: UUID, *, trusted: bool
+) -> tuple[str, str]:
+    row = _active_key(session, principal, key_id, allow_admin=False)
+    if row.encrypted_key is not None:
+        if not trusted:
+            raise DomainError(ErrorCode.FORBIDDEN, "Encrypted recovery requires a trusted origin")
+        return row.prefix, _decrypt(row)
+    file = (
+        session.get(PersonalKeyFile, row.id) if get_settings().plaintext_key_file_origin else None
+    )
+    if file is None:
+        raise DomainError(ErrorCode.KEY_NOT_RECOVERABLE, "No personal file for this key")
+    if not hashes_match(row.secret_hash, hash_secret(file.value)):
+        raise _unavailable()
+    return row.prefix, file.value
+
+
+def reveal_key(session: Session, principal: Principal, key_id: UUID) -> str:
+    return _decrypt(_active_key(session, principal, key_id, allow_admin=True))
+
+
+def _decrypt(row: ApiKey) -> str:
     encrypted = row.encrypted_key
     if encrypted is None:
         raise DomainError(
@@ -107,8 +152,13 @@ def reveal_key(session: Session, principal: Principal, key_id: UUID) -> str:
     raise _unavailable()
 
 
-def audit_reveal(
-    session: Session, token: str | None, key_id: UUID, refusal: ErrorCode | None
+def audit_key_access(
+    session: Session,
+    token: str | None,
+    key_id: UUID,
+    refusal: ErrorCode | None,
+    *,
+    action: Literal["web.key.reveal", "web.key.download"],
 ) -> None:
     actor = session.get(WebSession, hash_secret(token.strip())) if token else None
     owner = session.exec(select(ApiKey.user_id).where(ApiKey.id == key_id)).first()
@@ -116,7 +166,7 @@ def audit_reveal(
     record_audit(
         session,
         channel=Channel.WEB,
-        action="web.key.reveal",
+        action=action,
         actor_user_id=actor.user_id if actor else None,
         api_key_id=actor.api_key_id if actor else None,
         target_kind="api_key",

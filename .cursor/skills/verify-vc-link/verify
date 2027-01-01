@@ -288,6 +288,9 @@ def launch(tmp, proof, stack, mode):
     )
     admin = KEY.search(bootstrap)
     check(admin, "Bootstrap returned no key")
+    if mode == "e2e":
+        # The first administrator is hash-only until successful Web sign-in.
+        env["VCL_PLAINTEXT_KEY_FILE_ORIGIN"] = url
     api = port()
     while api == web:
         api = port()

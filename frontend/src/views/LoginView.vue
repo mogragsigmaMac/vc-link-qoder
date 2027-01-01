@@ -116,7 +116,7 @@ async function submit(): Promise<void> {
       <details>
         <summary>忘记了 Key？</summary>
         <p class="muted">
-          若其他设备仍登录，请前往“我的 Key”复制。否则请联系管理员核对身份后取回或补发。
+          若其他设备仍登录，请前往“我的 Key”下载个人文件。否则请联系管理员核对身份后取回或补发。
           如果怀疑泄露，请先联系管理员更换。
         </p>
       </details>

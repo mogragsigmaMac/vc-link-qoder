@@ -29,9 +29,11 @@ const keys = useLoader(listKeys);
 const users = useLoader(listUsers);
 
 const { pending, visible, request, clear } = useKeyAccess();
-const refusalReason = (key: ApiKey) =>
-  users.data.value?.some((user) => user.name === key.user && user.status === "disabled")
-    ? "账号已停用" : unavailableReason(key);
+function refusalReason(key: ApiKey) {
+  if (users.data.value?.some((user) => user.name === key.user && user.status === "disabled")) return "账号已停用";
+  if (!key.recoverable && stateOf(key) === "valid") return "不可代查";
+  return unavailableReason(key);
+}
 
 const state = ref<State | "all">("all");
 const keyword = ref("");

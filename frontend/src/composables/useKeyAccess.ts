@@ -1,9 +1,9 @@
 import { onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ApiError } from "../api/client";
-import { retrieveKey } from "../api/session";
+import { downloadKey, retrieveKey } from "../api/session";
 import type { ApiKey } from "../api/types";
 import { describeError } from "../lib/errors";
-import { unavailableReason } from "../lib/keyState";
+import { downloadUnavailable, unavailableReason } from "../lib/keyState";
 import { toast } from "../lib/toast";
 import { confirmAccount, session } from "../state/session";
 
@@ -37,17 +37,18 @@ export function useKeyAccess() {
     const principal = session.principal;
     if (pending.value || !principal || document.hidden) return;
     if (action === "download" && key.user !== principal.user.name) return toast.error("只能下载本人的 Key。");
-    const reason = unavailableReason(key);
+    const reason = action === "download" ? downloadUnavailable(key) : unavailableReason(key);
     if (reason) return toast.error(reason);
     clear();
     const controller = new AbortController();
     current = controller;
     pending.value = key.key_id;
     try {
-      const value = await retrieveKey(key.key_id, controller.signal);
+      const fetchValue = action === "download" ? downloadKey : retrieveKey;
+      const value = await fetchValue(key.key_id, controller.signal);
       if (controller.signal.aborted || document.hidden || session.principal !== principal) return;
       if (action === "download") {
-        if (unavailableReason(key) || key.user !== principal.user.name ||
+        if (downloadUnavailable(key) || key.user !== principal.user.name ||
           !/^[a-zA-Z0-9]{8}$/.test(key.prefix) || !value.startsWith(`vcl_${key.prefix}_`)) {
           return toast.error("无法核对当前 Key，请刷新后重试。");
         }

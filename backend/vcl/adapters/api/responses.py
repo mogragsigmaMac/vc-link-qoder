@@ -136,6 +136,7 @@ class IssuedKeyOut(_Out):
     label: str
     api_key: str = Field(repr=False)
     recoverable: bool
+    personal_file: bool
     expires_at: str | None
     note: str
 
@@ -151,6 +152,7 @@ class KeyOut(_Out):
     last_used_at: str | None
     last_channel: KeyChannel | None
     recoverable: bool
+    personal_file: bool | None = None
 
 
 class KeyListOut(_Out):

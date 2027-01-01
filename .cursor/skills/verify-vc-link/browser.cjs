@@ -252,7 +252,7 @@ async function account(browser) {
     const save = button(page, "下载 .key 文件 " + prefix);
     let requests = 0;
     page.on("request", request => {
-      if (request.url().endsWith("/reveal")) requests++;
+      if (request.url().endsWith("/download")) requests++;
     });
     await save.click();
     await button(page, "取消").click();

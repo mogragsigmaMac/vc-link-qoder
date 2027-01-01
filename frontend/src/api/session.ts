@@ -10,6 +10,14 @@ export const capabilities = () =>
 export const myKeys = async (): Promise<ApiKey[]> =>
   (await unwrap(http.GET("/api/v1/web/keys", { cache: "no-store" }))).keys;
 
+export const downloadKey = (keyId: string, signal: AbortSignal): Promise<string> =>
+  unwrap(http.POST("/api/v1/web/keys/{key_id}/download", {
+    params: { path: { key_id: keyId } },
+    cache: "no-store",
+    parseAs: "text",
+    signal,
+  }));
+
 export const retrieveKey = async (keyId: string, signal: AbortSignal) =>
   (await unwrap(http.POST("/api/v1/web/keys/{key_id}/reveal", {
     params: { path: { key_id: keyId } },

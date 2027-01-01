@@ -144,6 +144,9 @@ def test_recovery_is_scoped_to_cookie_owner_or_admin_and_audited(
 
         for caller in ("dev", "admin"):
             login(http, keys[caller])
+            download = http.post(f"{WEB}/keys/{target_id}/download", headers=HEADERS)
+            assert download.status_code == (200 if caller == "dev" else 403)
+            assert (keys["dev"] in download.text) == (caller == "dev")
             response = http.post(route, headers=HEADERS)
             assert response.status_code == 200
             assert response.json() == {"api_key": keys["dev"]}

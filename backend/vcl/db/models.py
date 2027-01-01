@@ -100,6 +100,13 @@ class ApiKey(SQLModel, table=True):
     )
 
 
+class PersonalKeyFile(SQLModel, table=True):
+    __tablename__ = "personal_key_files"
+
+    key_id: UUID = Field(foreign_key="api_keys.id", primary_key=True, ondelete="CASCADE")
+    value: str = Field(repr=False, exclude=True)
+
+
 class WebSession(SQLModel, table=True):
     __tablename__ = "web_sessions"
 

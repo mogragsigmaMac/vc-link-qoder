@@ -1,13 +1,13 @@
 import { mount } from "@vue/test-utils";
 import { defineComponent, h } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { retrieveKey } from "../src/api/session";
+import { downloadKey, retrieveKey } from "../src/api/session";
 import type { ApiKey } from "../src/api/types";
 import { useKeyAccess } from "../src/composables/useKeyAccess";
 import { trustedEntry } from "../src/lib/trust";
 import { toast } from "../src/lib/toast";
 
-vi.mock("../src/api/session", () => ({ retrieveKey: vi.fn() }));
+vi.mock("../src/api/session", () => ({ retrieveKey: vi.fn(), downloadKey: vi.fn() }));
 vi.mock("../src/lib/toast", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("../src/lib/trust", () => ({ trustedEntry: { value: true }, recoveryEnabled: { value: true } }));
 vi.mock("../src/state/session", () => ({ session: { principal: { key_id: "current", user: { name: "测试" } } } }));
@@ -78,7 +78,7 @@ describe("Key retrieval", () => {
     page.unmount();
   });
 
-  it("does not retrieve another user's Key, an inactive Key, or a Key over an untrusted entry for export", async () => {
+  it("refuses other owners, inactive keys and unavailable files before requesting a download", async () => {
     const page = mount(host);
     await page.vm.request({ ...key, user: "别人" }, "download");
     await page.vm.request({ ...key, recoverable: false }, "download");
@@ -87,10 +87,14 @@ describe("Key retrieval", () => {
     Object.assign(trustedEntry, { value: false });
     try {
       await page.vm.request(key, "download");
+      await page.vm.request({ ...key, personal_file: false, recoverable: false }, "download");
+      await page.vm.request({ ...key, personal_file: true, user: "别人" }, "download");
+      await page.vm.request({ ...key, personal_file: true, revoked_at: "2025-01-01" }, "download");
     } finally {
       Object.assign(trustedEntry, { value: true });
     }
     expect(retrieveKey).not.toHaveBeenCalled();
+    expect(downloadKey).not.toHaveBeenCalled();
     page.unmount();
   });
 
@@ -100,14 +104,20 @@ describe("Key retrieval", () => {
     const revokeObjectURL = vi.fn();
     vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    vi.mocked(retrieveKey).mockResolvedValue("vcl_12345678_synthetic");
+    vi.mocked(downloadKey).mockResolvedValue("vcl_12345678_synthetic");
     const late = page.vm.request(key, "download");
     window.dispatchEvent(new Event("pagehide"));
     await late;
     expect(createObjectURL).not.toHaveBeenCalled();
     await page.vm.request({ ...key, prefix: "87654321" }, "download");
     expect(createObjectURL).not.toHaveBeenCalled();
-    await page.vm.request(key, "download");
+    Object.assign(trustedEntry, { value: false });
+    try {
+      await page.vm.request({ ...key, personal_file: true, recoverable: false }, "download");
+    } finally {
+      Object.assign(trustedEntry, { value: true });
+    }
+    expect(retrieveKey).not.toHaveBeenCalled();
     expect(click).toHaveBeenCalledOnce();
     expect(click.mock.instances[0]).toHaveProperty("download", "vc-link-12345678.key");
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));

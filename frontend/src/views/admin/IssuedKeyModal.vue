@@ -29,10 +29,12 @@ async function copy(): Promise<void> {
       <Alert
         type="warning"
         show-icon
-        :message="issued.recoverable ? '请妥善保管这把 Key' : '这把 Key 只显示这一次'"
-        :description="issued.recoverable && recoveryEnabled
-          ? '成员可在“我的 Key”中复制，管理员可在本页按需查看。请通过安全渠道交给本人。'
-          : '当前入口不支持再次取回。请妥善保存，并通过安全渠道交给本人。'"
+        :message="issued.recoverable || issued.personal_file ? '请妥善保管这把 Key' : '这把 Key 只显示这一次'"
+        :description="issued.personal_file
+          ? '请通过安全渠道交给本人。成员登录后可在“我的 Key”下载自己的文件。'
+          : issued.recoverable && recoveryEnabled
+            ? '成员可在“我的 Key”中复制，管理员可在本页按需查看。请通过安全渠道交给本人。'
+            : '当前入口不支持再次取回。请妥善保存，并通过安全渠道交给本人。'"
       />
       <div class="key">
         <code

@@ -41,6 +41,7 @@ TABLES = (
     "code_counters",
     "audit_events",
     "web_sessions",
+    "personal_key_files",
     "api_keys",
     "project_members",
     "users",
